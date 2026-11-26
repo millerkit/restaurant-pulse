@@ -6732,3 +6732,11 @@ pace and lead times; special-night event revenue is typed). Built a display-only
   the owners adopt the suggestion with a button; filter reservations by OpenTable experience title if NYE uses one (not yet seen).
 
 - **Adopt this number (2026-11-22)**: a button beside the suggestion saves it as the night's event revenue (same POST, other fields unchanged; ticket price kept), then reloads special nights and the projection. Now the suggestion can reach the budget, but only by that click.
+
+## 2026-11-26 — "Sync now" cooldown removed
+
+Kit asked to drop the 15-minute wait after the last sync before "Sync now" could be clicked again (it was
+originally 60 minutes, then 15). A run takes a few seconds, and the server already refuses an overlapping run
+(409 "A sync is already running" in `qbo-sync-runner.ts`), so the client-side cooldown in
+`app/components/PageHeader.vue` was the only restriction and is gone; the button is disabled only while a sync
+it started is in progress. Typecheck: 282 errors, none in PageHeader.vue.

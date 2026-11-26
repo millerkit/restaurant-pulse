@@ -34,8 +34,7 @@ const syncFailed = computed(() => syncData.value?.status === 'error')
 const neverSynced = computed(() => !syncData.value)
 
 // Re-evaluated periodically (not just once at page load) so "45 minutes
-// ago" style displays and the 1-hour Sync-now cooldown stay accurate on a
-// long-lived tab without needing a reload.
+// ago" style displays stay accurate on a long-lived tab without needing a reload.
 const now = ref(Date.now())
 let nowTimer: ReturnType<typeof setInterval> | undefined
 onMounted(() => { nowTimer = setInterval(() => { now.value = Date.now() }, 30_000) })
@@ -54,31 +53,13 @@ function formatSyncTime(iso: string | null): string | null {
 }
 const lastSyncLabel = computed(() => formatSyncTime(syncData.value?.finishedAt ?? null))
 
-// "Sync now" is disabled (not hidden) inside 15 minutes of the last sync —
-// visible-but-disabled communicates "this already ran recently" rather
-// than looking like the feature is missing, and a countdown label
-// explains why rather than leaving the user guessing. 15 min (not the
-// original 60) since a real sync run takes only a few seconds
-// (server/utils/qbo-sync-runner.ts's own sync_runs history shows ~3-5s) and
-// qbo-sync-runner.ts already has its own overlap guard (409 if a sync is
-// already running) — this cooldown is only about not hammering Intuit's/
-// Toast's API on repeated manual clicks, not a correctness requirement.
-const SYNC_COOLDOWN_MS = 15 * 60 * 1000
-const msSinceLastSync = computed(() => {
-  const finishedAt = syncData.value?.finishedAt
-  if (!finishedAt) return null
-  return now.value - new Date(finishedAt).getTime()
-})
-const cooldownRemainingMin = computed(() => {
-  if (msSinceLastSync.value === null) return 0
-  return Math.max(0, Math.ceil((SYNC_COOLDOWN_MS - msSinceLastSync.value) / 60_000))
-})
-const onCooldown = computed(() => cooldownRemainingMin.value > 0)
+// No cooldown on "Sync now": a run takes seconds, and the server refuses an
+// overlapping run (409 "A sync is already running", qbo-sync-runner.ts).
 
 const triggerState = ref<'idle' | 'syncing' | 'error'>('idle')
 const triggerError = ref('')
 async function syncNow() {
-  if (onCooldown.value || triggerState.value === 'syncing') return
+  if (triggerState.value === 'syncing') return
   triggerState.value = 'syncing'
   triggerError.value = ''
   try {
@@ -112,11 +93,10 @@ async function syncNow() {
         <template v-else>Never synced</template>
       </div>
       <div class="sync-now-row">
-        <button v-if="role === 'owner' || role === 'gm'" class="mini-btn" :disabled="onCooldown || triggerState === 'syncing'" :title="onCooldown ? `Synced recently — available again in ${cooldownRemainingMin}m` : 'Trigger a sync from QuickBooks/Toast now'" @click="syncNow">
+        <button v-if="role === 'owner' || role === 'gm'" class="mini-btn" :disabled="triggerState === 'syncing'" title="Trigger a sync from QuickBooks/Toast now" @click="syncNow">
           {{ triggerState === 'syncing' ? 'Syncing…' : 'Sync now' }}
         </button>
-        <span v-if="onCooldown && triggerState !== 'syncing'" class="cooldown-note">available in {{ cooldownRemainingMin }}m</span>
-        <span v-if="triggerState === 'error'" class="cooldown-note error">{{ triggerError }}</span>
+        <span v-if="triggerState === 'error'" class="sync-note error">{{ triggerError }}</span>
       </div>
     </div>
   </header>
@@ -156,6 +136,6 @@ async function syncNow() {
   cursor: pointer;
 }
 .mini-btn:disabled { opacity: 0.5; cursor: default; }
-.cooldown-note { font-size: 11px; color: var(--ink-3); }
-.cooldown-note.error { color: var(--critical-text); }
+.sync-note { font-size: 11px; color: var(--ink-3); }
+.sync-note.error { color: var(--critical-text); }
 </style>
