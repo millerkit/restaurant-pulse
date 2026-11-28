@@ -237,6 +237,9 @@ export function computeAutoHours(db: Db): AutoHours | null {
     const list: UnplannedHours[] = []
     for (const [guid, a] of agg.get(accountId) ?? []) {
       if (mapped.has(guid)) continue
+      // Same rule as a slot's "no shifts 2 wks" flag: nobody who hasn't worked these jobs in the
+      // last two weeks is suggested (someone who left still carries a 6-week average for weeks).
+      if (lastTwoWeeks.every(w => (a.reg.get(w) ?? 0) + (a.ot.get(w) ?? 0) === 0)) continue
       const total = usable.reduce((s, w) => s + (a.reg.get(w) ?? 0), 0)
       const perWeek = total / usable.length
       if (perWeek >= 0.5) list.push({ guid, name: employeeName(names.get(guid), guid), hours: roundHalf(perWeek) })

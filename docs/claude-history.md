@@ -6740,3 +6740,28 @@ originally 60 minutes, then 15). A run takes a few seconds, and the server alrea
 (409 "A sync is already running" in `qbo-sync-runner.ts`), so the client-side cooldown in
 `app/components/PageHeader.vue` was the only restriction and is gone; the button is disabled only while a sync
 it started is in progress. Typecheck: 282 errors, none in PageHeader.vue.
+
+## 2026-11-28 — Staffing Plan save no longer rewrites the current month; November labor restored
+
+**Problem.** Kit removed Grace Toner (last day 2026-11-17) and Magdalene Nethercott (2026-11-19) from the Staffing
+Plan on Nov 22. Saving wrote `budget_targets` for the current month through December (`labor.vue` looped from
+`asOfMonth`), so November's frozen plan lost their pay while their real hours still counted against it (Concierge
+showed ▲90%). The nightly `refreshLaborForecast` already skipped the current month; only the page's Save didn't. A
+second save on Nov 28 re-priced November again with refreshed auto hours.
+
+**Fix.** `app/pages/budget/labor.vue`: Save writes `savedMonths` = next month through December for a started year
+(all 12 for a year that hasn't started; none in December, though next year still reprices on the server). The notes
+beside both Save buttons and the save message say which months change. `server/utils/labor-hours.ts`: the Unplanned
+hours list skips anyone with no regular/OT hours on the account's jobs in the last two considered weeks (the slot
+"no shifts 2 wks" rule), so departed staff stop being suggested once two complete weeks have passed. Typecheck 282
+(baseline). Not checked in the browser (local dev Basic Auth; local data ends in October).
+
+**Production data restore (Kit approved, chose "Nov 19 lines").** November labor history from the plan snapshots and
+the pre-migrate backups on the volume: Nov 1 month_start $102,655.55 → Nov 18 backup $103,596.06 → Nov 19 backup
+$103,770.74 (Kit's own mid-month saves, e.g. Guest Experience Coordinator $3,840 → $4,000) → Nov 22 backup
+$100,269.66 (the removal: only Concierge, Server, FOH OT and the payroll-tax lines changed) → $98,554.13 after the
+Nov 28 save. The exact Nov 1 lines aren't recoverable (oldest backup Nov 18). All 16 differing Nov 2026 labor lines
+were set to the Nov 19 backup's values, matched by `qbo_account_id` (Concierge 1,994.28 → 4,518.11, Server
+3,102.22 → 3,562.47, BOH lines and taxes back up, Bartender 2,364.84 → 2,261.88, etc.); leaf total now $103,770.74.
+Backup taken first: `/app/data/backups/pre-nov-labor-restore-2026-11-28T16-21-28-349Z.sqlite` (has QBO tokens:
+delete once the numbers are trusted).

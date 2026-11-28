@@ -25,6 +25,13 @@ const YEAR = selectedYear.value
 const asOfMonth = currentAsOfMonth(YEAR)
 const asOfDay = currentAsOfDay(YEAR)
 const targetMonths = computed(() => Array.from({ length: 12 - asOfMonth + 1 }, (_, i) => asOfMonth + i))
+// Months Save writes to budget_targets. The current month's plan froze on the 1st (like every other
+// budget line, and like refreshLaborForecast), so Save starts with next month. Before 2026-11-28 it
+// rewrote the current month too: removing people who left mid-month dropped their pay from the frozen
+// plan while their real hours still counted against it. A year that hasn't started saves all 12.
+const firstSavedMonth = asOfDay > 0 ? asOfMonth + 1 : 1
+const savedMonths = Array.from({ length: Math.max(0, 12 - firstSavedMonth + 1) }, (_, i) => firstSavedMonth + i)
+const savedMonthsLabel = savedMonths.length === 0 ? 'no months' : savedMonths.length === 1 ? MONTH_NAMES[firstSavedMonth - 1]! : `${MONTH_NAMES[firstSavedMonth - 1]}–Dec`
 
 // For the "model changes" summary cards: the same year-of-budget_targets fetch Budget
 // Pace/Edit Budget already use, so already-closed/already-budgeted months (Jan through
@@ -649,17 +656,17 @@ async function save() {
     await $fetch('/api/budget/labor-settings', { method: 'POST', body: { settings: settingsPayload, slots: slotsPayload, slotAccountIds, taxRates: taxRates.value, year: YEAR } })
 
     const targets: { year: number, month: number, accountId: number, amount: number }[] = []
-    for (const month of targetMonths.value) {
+    for (const month of savedMonths) {
       for (const acc of accounts.value) {
         targets.push({ year: YEAR, month, accountId: acc.accountId, amount: Math.round(accountMonthlyDollars(acc, month) * 100) / 100 })
       }
     }
     // Next year's months are repriced on the server from each person's pay for that year (it runs
     // as part of the labor-settings save above), so pay typed here carries forward but never back.
-    await $fetch('/api/budget/targets', { method: 'POST', body: { targets } })
+    if (targets.length) await $fetch('/api/budget/targets', { method: 'POST', body: { targets } })
 
     await loadAll()
-    saveMessage.value = `Saved — recomputed ${targetMonths.value.length} month(s) of budget (${MONTH_NAMES[asOfMonth - 1]}–Dec)${flowsToNextYear ? ` and all of ${YEAR + 1}` : ''}.`
+    saveMessage.value = `Saved — recomputed ${savedMonths.length} month(s) of budget${savedMonths.length ? ` (${savedMonthsLabel} ${YEAR})` : ''}${flowsToNextYear ? ` and all of ${YEAR + 1}` : ''}.${firstSavedMonth > asOfMonth && asOfDay > 0 ? ` ${MONTH_NAMES[asOfMonth - 1]}'s plan stays as it was on the 1st.` : ''}`
     saveStatus.value = 'done'
   } catch (err: any) {
     saveStatus.value = 'error'
@@ -684,7 +691,7 @@ async function save() {
 
     <template v-else>
       <div class="scope-row">
-        <span class="quiet-note">Applies to <strong>{{ MONTH_NAMES[asOfMonth - 1] }}–Dec {{ YEAR }}</strong><template v-if="asOfMonth > 1"> — already-closed months stay as budgeted.</template><template v-else> — every month of the year.</template><template v-if="flowsToNextYear"> Saving also re-prices all of {{ YEAR + 1 }} from these same inputs (staff assumed unchanged). Revisit before 2027: Business Manager's reduced salary, the reduced SUTA rate, and any raises.</template></span>
+        <span class="quiet-note"><template v-if="savedMonths.length">Saving applies to <strong>{{ savedMonthsLabel }} {{ YEAR }}</strong></template><template v-else>Saving changes no {{ YEAR }} months</template><template v-if="asOfDay > 0"> — {{ MONTH_NAMES[asOfMonth - 1] }}'s plan froze on the 1st and earlier months stay as budgeted, so removing someone who left mid-month is safe.</template><template v-else> — every month of the year.</template><template v-if="flowsToNextYear"> Saving also re-prices all of {{ YEAR + 1 }} from these same inputs (staff assumed unchanged). Revisit before 2027: Business Manager's reduced salary, the reduced SUTA rate, and any raises.</template></span>
         <span v-if="hasUnsavedChanges" class="chip warning">Unsaved changes</span>
         <button class="action-btn primary" :disabled="saveStatus === 'saving'" @click="save">Save</button>
       </div>
@@ -1068,7 +1075,7 @@ async function save() {
            own complaint. Same saveStatus/saveMessage state as the top button, so a click
            on either one shows the same result. -->
       <div class="scope-row bottom-save-row">
-        <span class="quiet-note">Applies to <strong>{{ MONTH_NAMES[asOfMonth - 1] }}–Dec {{ YEAR }}</strong> — already-closed months stay as budgeted.<template v-if="flowsToNextYear"> Also re-prices all of {{ YEAR + 1 }}.</template></span>
+        <span class="quiet-note"><template v-if="savedMonths.length">Saving applies to <strong>{{ savedMonthsLabel }} {{ YEAR }}</strong></template><template v-else>Saving changes no {{ YEAR }} months</template><template v-if="asOfDay > 0"> — {{ MONTH_NAMES[asOfMonth - 1] }}'s plan froze on the 1st</template>.<template v-if="flowsToNextYear"> Also re-prices all of {{ YEAR + 1 }}.</template></span>
         <button class="action-btn primary" :disabled="saveStatus === 'saving'" @click="save">Save</button>
       </div>
       <div v-if="saveStatus === 'done'" class="chip good">{{ saveMessage }}</div>

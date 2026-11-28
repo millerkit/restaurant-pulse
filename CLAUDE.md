@@ -206,7 +206,9 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   the Revenue Calendar.
 - **Staffing Plan** (`shared/utils/labor-model.ts`, re-exported from `app/utils/laborModel.ts`): weekly rates/hours/salaries × that month's Fridays,
   first-paycheck dates, taxable tips per payroll for SS/Medicare (rates locked at 6.2%/1.45%), role
-  classes (direct/supervision/overhead/growth). Saving writes the labor budget, and saving the current
+  classes (direct/supervision/overhead/growth). Saving writes the labor budget from **next month** on (the
+  current month's plan is frozen, so removing someone who left mid-month is safe; fixed 2026-11-28, see
+  history), and saving the current
   year also rewrites all 12 months of next year's labor from the same inputs (overwriting hand-entered
   next-year labor; current-year-only inputs like a reduced salary or SUTA rate carry over as-is). A raise
   effective mid-month isn't modeled.
@@ -217,7 +219,8 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   role's jobs over the last **6** usable Mon–Sun weeks (`AUTO_HOURS_WINDOW_WEEKS`, `server/utils/labor-hours.ts`;
   a week with a holiday closure, < 5 open nights or no synced hours is skipped, reach back ≤ 10 weeks, need ≥ 3
   or nothing changes), to the nearest 0.5, median stored beside it. Flags: vacation?, new hire, no shifts 2
-  wks, auto clock-outs. OT accounts get the group's average weekly OT hours. `hours_pinned` / `ot_hours_pinned`
+  wks, auto clock-outs. The "Unplanned … add as person" hint leaves out anyone with no shifts on the role's
+  jobs in the last 2 weeks (same rule as the flag). OT accounts get the group's average weekly OT hours. `hours_pinned` / `ot_hours_pinned`
   = typed by hand (every existing slot started pinned; ↺ / "use it?" unpins). `refreshLaborForecast`
   (`labor-forecast.ts`, inside `refreshForecasts()` in its own try/catch) reprices every labor line for months
   after the current one through next December with the shared model; a pinned `budget_targets` line is kept.
