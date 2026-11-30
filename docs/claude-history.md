@@ -6765,3 +6765,15 @@ were set to the Nov 19 backup's values, matched by `qbo_account_id` (Concierge 1
 3,102.22 → 3,562.47, BOH lines and taxes back up, Bartender 2,364.84 → 2,261.88, etc.); leaf total now $103,770.74.
 Backup taken first: `/app/data/backups/pre-nov-labor-restore-2026-11-28T16-21-28-349Z.sqlite` (has QBO tokens:
 delete once the numbers are trusted).
+
+## 2026-11-30 — Daily Results sales view: holiday closures no longer scored as misses
+
+Thanksgiving (Nov 26, 2026) showed as a dark-red ▼100% / $0 shortfall. It is in `holiday_closures`, and QBO had
+$0 core revenue that day, but zero-amount revenue rows plus real cost rows (5010 $1,880.90, 5120, 6210) put the
+date in `pl.get.ts`'s day list, where it was scored against Thursday's goal (and counted in the callout's
+"N of M days" and shortfall dollars). The profit view (`nightly-margin.get.ts`) already skipped holidays; the
+sales view never checked them. `pl.get.ts` now returns `revenue[period].closed` (holiday closures in the period,
+after the move, with no special night dated there) and leaves those dates out of `days`; the page renders them as a
+dashed "Closed · <name>" cell with a "Closed" tooltip. Side effect: July 4th, 2026 (also a holiday closure in
+production) is now unscored too. Verified locally with a temporary July 4th holiday row (removed afterwards).
+Typecheck count unchanged (282).

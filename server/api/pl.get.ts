@@ -16,6 +16,8 @@
 // selected tab — the same "load everything, let the client switch" shape
 // useBudgetYear() already uses for the Budget pages, and cheap here since
 // this is a single restaurant's data.
+import { loadHolidayClosures, loadSpecialNights } from '../utils/special-nights'
+
 const EMPTY_TOTALS = { revenue: 0, cogs: 0, labor: 0, opex: 0, other_income: 0, other_expense: 0 }
 type Totals = typeof EMPTY_TOTALS
 type Period = 'month' | 'year'
@@ -107,7 +109,14 @@ export default defineEventHandler((event) => {
     days: { date: string, actual: number, comparison: number, eventRevenue: number, eventNight: boolean }[]
     comparisonLabel: string
     comparisonShortLabel: string
+    closed: { date: string, name: string }[]
   }> = {} as any
+
+  // Settings holiday closures (e.g. Thanksgiving): the restaurant was closed, so the day isn't
+  // scored as a $0 miss. Stray QBO rows on that date (a supplier bill, a fee) would otherwise
+  // make it look like a service night. A special night dated there wins, same as nightly-margin.
+  const holidays = loadHolidayClosures(db, `${asOfYear}-01-01`, asOfDate)
+  const specialNights = loadSpecialNights(db, `${asOfYear}-01-01`, asOfDate)
 
   for (const p of PERIODS) {
     const { start, end } = periods[p]
@@ -122,8 +131,14 @@ export default defineEventHandler((event) => {
     const days: { date: string, actual: number, comparison: number, eventRevenue: number, eventNight: boolean }[] = []
     // Union of both maps: an event night can have no core rows at all.
     const dates = new Set([...actualByDay.keys(), ...eventByDay.keys()])
+    const closed: { date: string, name: string }[] = []
+    for (const [date, h] of holidays) {
+      if (date >= start && date <= end && date >= NEW_LOCATION_START && !specialNights.has(date)) closed.push({ date, name: h.name })
+    }
+    const closedDates = new Set(closed.map(c => c.date))
     for (const date of dates) {
       if (date < NEW_LOCATION_START) continue
+      if (closedDates.has(date)) continue
       const dow = new Date(`${date}T00:00:00Z`).getUTCDay()
       const target = weeklyTargets.forDate(date).targetByDow.get(dow)?.dollarTarget
       if (target == null) continue
@@ -134,7 +149,7 @@ export default defineEventHandler((event) => {
     }
     days.sort((a, b) => a.date.localeCompare(b.date))
 
-    revenue[p] = { days, comparisonLabel: REVENUE_COMPARISON_LABEL, comparisonShortLabel: REVENUE_COMPARISON_SHORT_LABEL }
+    revenue[p] = { days, comparisonLabel: REVENUE_COMPARISON_LABEL, comparisonShortLabel: REVENUE_COMPARISON_SHORT_LABEL, closed }
   }
 
   const benchmarks = db.prepare(`

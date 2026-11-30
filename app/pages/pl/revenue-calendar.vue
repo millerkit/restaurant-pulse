@@ -66,12 +66,14 @@ const pageDescription = computed(() => view.value === 'revenue'
 // that moved to Budget Pace instead. See CLAUDE.md's "Budget Pace /
 // Drill-Downs consolidation" section.
 const revenueDaysMap = computed(() => new Map((data.value?.revenue[period.value]?.days ?? []).map(d => [d.date, d])))
-type RevDayStatus = 'good' | 'neutral' | 'bad' | 'critical' | 'event' | 'no-data' | 'future'
+type RevDayStatus = 'good' | 'neutral' | 'bad' | 'critical' | 'event' | 'closed' | 'no-data' | 'future'
 // A hover-card row: label/value pair, table-aligned via a 2-col CSS grid.
 // `strong` bumps weight+size for the one number worth scanning for; `tone`
 // colors the value good/bad the same way the rest of this page's chips do.
 type TipRow = { label: string, value: string, strong?: boolean, tone?: 'good' | 'bad' }
-type RevDayCell = { date: string, day: number, status: RevDayStatus, deltaPct: number | null, actual: number | null, comparison: number | null, eventRevenue: number | null, tip: TipRow[] | null }
+type RevDayCell = { date: string, day: number, status: RevDayStatus, deltaPct: number | null, actual: number | null, comparison: number | null, eventRevenue: number | null, closedName?: string, tip: TipRow[] | null }
+// Settings holiday closures (Thanksgiving etc.): left out server-side, shown as closed, never as a miss.
+const closedDaysMap = computed(() => new Map<string, string>(((data.value as { revenue?: Record<string, { closed?: { date: string, name: string }[] }> } | null)?.revenue?.[period.value]?.closed ?? []).map(c => [c.date, c.name])))
 function capGoalLabel() {
   const shortLabel = revenueComparisonShortLabel.value
   return shortLabel.charAt(0).toUpperCase() + shortLabel.slice(1)
@@ -92,6 +94,8 @@ function buildRevTip(actual: number, comparison: number, deltaPct: number): TipR
 function revDayStatus(dateStr: string): RevDayCell {
   const asOf = data.value?.asOfDate
   if (!asOf || dateStr > asOf) return { date: dateStr, day: parseIsoDate(dateStr).getUTCDate(), status: 'future', deltaPct: null, actual: null, comparison: null, eventRevenue: null, tip: null }
+  const closedName = closedDaysMap.value.get(dateStr)
+  if (closedName) return { date: dateStr, day: parseIsoDate(dateStr).getUTCDate(), status: 'closed', deltaPct: null, actual: null, comparison: null, eventRevenue: null, closedName, tip: [{ label: 'Closed', value: closedName, strong: true }] }
   const entry = revenueDaysMap.value.get(dateStr)
   // No entry means either no target exists for this day (before the
   // location move, or no weekly_revenue_benchmark configured — see
@@ -364,6 +368,7 @@ function refreshBoth() {
                     <span class="cell-delta">★ Event</span>
                     <div class="cell-amount">${{ Math.round(cell.eventRevenue ?? 0).toLocaleString() }}</div>
                   </template>
+                  <span v-else-if="cell.status === 'closed'" class="cell-closed">Closed · {{ cell.closedName }}</span>
                   <template v-else-if="cell.actual !== null">
                     <span class="cell-delta">{{ (cell.deltaPct ?? 0) >= 0 ? '▲' : '▼' }} {{ Math.abs(cell.deltaPct ?? 0).toFixed(0) }}%</span>
                     <div class="cell-amount">${{ Math.round(cell.actual).toLocaleString() }}</div>
@@ -609,7 +614,8 @@ function refreshBoth() {
   gap: 3px;
 }
 .calendar-cell.blank { background: transparent; }
-.calendar-cell.no-data { background: transparent; border: 1px dashed var(--hair); }
+.calendar-cell.no-data, .calendar-cell.closed { background: transparent; border: 1px dashed var(--hair); }
+.cell-closed { font-size: 12px; color: var(--ink-3); }
 .calendar-cell.future { opacity: 0.6; background: transparent; border: 1px dashed var(--hair); }
 .calendar-cell .day-num { font-size: 11px; font-weight: 700; color: var(--ink-3); }
 .calendar-cell .cell-delta { font-size: 10.5px; font-weight: 800; }
