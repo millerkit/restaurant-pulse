@@ -4,20 +4,27 @@
 // POS journal entry credits 2440 for cards sold and debits it for cards
 // redeemed (that redemption revenue is in the P&L with no new cash).
 //
-// Each run re-pulls the whole tracking window (GIFT_CARD_TRACKING_START →
-// endDate) from the GeneralLedger report and replaces it, so a backdated or
-// corrected entry is picked up the next night (unlike the forward-only P&L
-// sync). The window is a couple of months: one small report call.
+// Each run re-pulls the whole window from the GeneralLedger report and
+// replaces it, so a backdated or corrected entry is picked up the next night
+// (unlike the forward-only P&L sync). Since 2026-12-01 the window starts Jan 1
+// two years back (giftCardHistoryStart), so past Decembers are on hand for the
+// December sales estimate (gift-card-estimate.ts); still one report call. The
+// Cash & Loans cushion only sums from GIFT_CARD_TRACKING_START.
 import { generalLedgerToDailyActivity } from './qbo-gl-parse.mjs'
 
 export const GIFT_CARD_ACCOUNT_NUMBER = '2440'
-// Start of the holiday-season tracking window. Change it (and re-sync) to
-// track a different season; rows before it are left alone.
+// Start of the holiday-season cushion on Cash & Loans. Change it to track a
+// different season.
 export const GIFT_CARD_TRACKING_START = '2026-11-01'
+
+// Jan 1 two years before endDate: the history the sync keeps.
+export function giftCardHistoryStart(endDate: string) {
+  return `${Number(endDate.slice(0, 4)) - 2}-01-01`
+}
 
 type QboAccount = { Id: string, AcctNum?: string, Name: string, FullyQualifiedName?: string, Active: boolean }
 
-export async function syncGiftCardActivity(endDate: string, startDate = GIFT_CARD_TRACKING_START) {
+export async function syncGiftCardActivity(endDate: string, startDate = giftCardHistoryStart(endDate)) {
   if (endDate < startDate) return { skipped: true as const, days: 0, sold: 0, redeemed: 0 }
   const { qbo } = useRuntimeConfig()
   const db = useDb()

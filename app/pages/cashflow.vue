@@ -26,8 +26,10 @@ type ReserveSustainability = {
   operatingCashFreedPerWeek: number | null
   operatingCashFreedTotal: number | null
 }
-type YearProjection = { principal: number, catchUpInterest: number, reserveFundedPrincipal: number, reserveFundedCatchUpInterest: number, depreciation: number, reserveTransfers: number, preOpeningNonCashAddBack: number, loanCashNeeded: number, remainingLoanCashNeeded: number, remainingSbaPrincipal: number, remainingTransfers: number, remainingTransferCount: number, minimumWeeklyTransfer: number | null, minimumDepositsBeforeCatchUp: number | null, yearEndBufferNeeded: number | null, weeksBeforeCatchUp: number | null, plannedRemainingTransfers: number, weeklyTransferAmount: number, breakevenNetIncome: number, giftCardCushion: number, giftCardWeeklyRate: number | null, giftCards: GiftCards | null }
+type YearProjection = { principal: number, catchUpInterest: number, reserveFundedPrincipal: number, reserveFundedCatchUpInterest: number, depreciation: number, reserveTransfers: number, preOpeningNonCashAddBack: number, loanCashNeeded: number, remainingLoanCashNeeded: number, remainingSbaPrincipal: number, remainingTransfers: number, remainingTransferCount: number, minimumWeeklyTransfer: number | null, minimumDepositsBeforeCatchUp: number | null, yearEndBufferNeeded: number | null, weeksBeforeCatchUp: number | null, plannedRemainingTransfers: number, weeklyTransferAmount: number, breakevenNetIncome: number, giftCardCushion: number, giftCardWeeklyRate: number | null, giftCards: GiftCards | null, giftCardDecemberEstimate?: GiftCardDecemberEstimate | null }
 type GiftCards = { startDate: string, throughDate: string, syncedAt: string, sold: number, redeemed: number, net: number }
+// server/utils/gift-card-estimate.ts
+type GiftCardDecemberEstimate = { year: number, windowStart: string, windowEnd: string, soldThisYear: number, soldLastYear: number, growth: number, growthClamped: boolean, lastDecemberSold: number, decemberBeforeSold: number | null, estimatedSold: number, estimatedRedeemed: number, decemberSoldSoFar: number, decemberRedeemedSoFar: number, decemberDaysLeft: number, remainingSold: number, remainingRedeemed: number, remainingNet: number, lowRemainingNet: number }
 type Covenant = {
   minimumRatio: number
   testYear: number
@@ -142,6 +144,7 @@ const projectedFreeCashFlowForYear = computed<number | null>(() => {
 
 // Gift card cash is a pure cushion: shown beside the outlook, never part of
 // the breakeven, Net Income or Free Cash Flow.
+const decEstimate = computed(() => data.value?.yearProjection?.giftCardDecemberEstimate ?? null)
 const giftCardRunwayWeeks = computed<number | null>(() => {
   const yp = data.value?.yearProjection
   if (!yp || yp.giftCardCushion <= 0 || !yp.giftCardWeeklyRate) return null
@@ -388,6 +391,16 @@ async function submitPlan() {
                     <span>With gift card cash</span>
                     <strong :class="sc.netIncome - data.yearProjection.breakevenNetIncome + data.yearProjection.giftCardCushion >= 0 ? 'pos' : 'neg'">{{ fmt(sc.netIncome - data.yearProjection.breakevenNetIncome + data.yearProjection.giftCardCushion) }}</strong>
                   </div>
+                  <template v-if="decEstimate">
+                    <div class="outlook-fcf-row sub">
+                      <span>December gift cards still to come (estimate)</span>
+                      <span>{{ fmtSigned(decEstimate.remainingNet) }}</span>
+                    </div>
+                    <div class="outlook-fcf-row with-gift">
+                      <span>With December's expected gift cards</span>
+                      <strong :class="sc.netIncome - data.yearProjection.breakevenNetIncome + data.yearProjection.giftCardCushion + decEstimate.remainingNet >= 0 ? 'pos' : 'neg'">{{ fmt(sc.netIncome - data.yearProjection.breakevenNetIncome + data.yearProjection.giftCardCushion + decEstimate.remainingNet) }}</strong>
+                    </div>
+                  </template>
                 </template>
               </div>
             </div>
@@ -424,9 +437,23 @@ async function submitPlan() {
               <div v-if="giftCardRunwayWeeks !== null"><span class="gift-label">Covers loan payments for</span><strong>{{ giftCardRunwayWeeks.toFixed(1) }} weeks</strong></div>
             </div>
             <div class="section-note">{{ fmtShort(data.yearProjection.giftCards.startDate) }} – {{ fmtShort(data.yearProjection.giftCards.throughDate) }}, from QuickBooks account 2440 Gift Cards Outstanding, updated with each sync. Sold = cards bought; redeemed = cards spent (any card, including older ones), which shows up as revenue with no new cash, so net is the cash the gift cards actually added.</div>
+            <div v-if="decEstimate" class="gift-estimate">
+              <div class="gift-figures">
+                <div><span class="gift-label">December sales, estimate</span><strong>{{ fmt(decEstimate.estimatedSold) }}</strong></div>
+                <div v-if="decEstimate.decemberSoldSoFar > 0"><span class="gift-label">Sold so far in December</span><strong>{{ fmt(decEstimate.decemberSoldSoFar) }}</strong></div>
+                <div><span class="gift-label">Still to come, net of redemptions</span><strong>{{ fmtSigned(decEstimate.remainingNet) }}</strong></div>
+                <div><span class="gift-label">If December only matches last year</span><strong>{{ fmtSigned(decEstimate.lowRemainingNet) }}</strong></div>
+              </div>
+              <div class="section-note">
+                Estimate: last December's {{ fmt(decEstimate.lastDecemberSold) }}<template v-if="decEstimate.decemberBeforeSold !== null"> (the year before: {{ fmt(decEstimate.decemberBeforeSold) }})</template>
+                × {{ decEstimate.growth.toFixed(2) }}, how cards are selling {{ fmtShort(decEstimate.windowStart) }} – {{ fmtShort(decEstimate.windowEnd) }} ({{ fmt(decEstimate.soldThisYear) }}) against the same days last year ({{ fmt(decEstimate.soldLastYear) }})<template v-if="decEstimate.growthClamped">, capped</template>.
+                Redemptions are assumed to run at the same window's daily average, about {{ fmt(decEstimate.estimatedRedeemed) }} for the month.
+                "Still to come" is what December hasn't synced yet; real December sales move into the figures above as they post.
+              </div>
+            </div>
           </template>
           <div v-else class="section-note">Not synced yet: gift card sales since Nov 1 come in with the next nightly sync (or Sync now).</div>
-          <div class="section-note">Gift card sales are cash in the bank but not revenue, so they never touch Net Income, the covenant or the profit figures above; "With gift card cash" in each card simply adds the net to cash left after loans. It is a cushion for {{ YEAR }} and {{ YEAR + 1 }}: as the cards are redeemed (mostly {{ YEAR + 1 }}) the revenue arrives with no new cash, so it shrinks. Weeks of loan payments = net gift card cash ÷ the weekly loan-reserve funding rate.</div>
+          <div class="section-note">Gift card sales are cash in the bank but not revenue, so they never touch Net Income, the covenant or the profit figures above; "With gift card cash" in each card simply adds the net to cash left after loans, and in November and December "With December's expected gift cards" adds the estimate on top. It is a cushion for {{ YEAR }} and {{ YEAR + 1 }}: as the cards are redeemed (mostly {{ YEAR + 1 }}) the revenue arrives with no new cash, so it shrinks. Weeks of loan payments = net gift card cash ÷ the weekly loan-reserve funding rate.</div>
         </div>
       </section>
 
@@ -743,6 +770,7 @@ async function submitPlan() {
 .gift-figures > div { display: flex; flex-direction: column; gap: 2px; }
 .gift-label { font-size: 12px; color: var(--ink-3); }
 .gift-figures strong { font-size: 18px; color: var(--ink); }
+.gift-estimate { margin-top: 12px; }
 .fcf-details { margin-top: 10px; }
 .fcf-details summary { cursor: pointer; font-size: 13px; color: var(--ink-3); padding: 4px 0; }
 .fcf-details .fcf-breakdown { margin-top: 8px; }

@@ -1,6 +1,6 @@
 import { refreshForecasts } from './capacity-forecast'
 import { takeForecastSnapshots } from './forecast-snapshots'
-import { syncGiftCardActivity, GIFT_CARD_TRACKING_START } from './qbo-gift-card-sync'
+import { syncGiftCardActivity, giftCardHistoryStart } from './qbo-gift-card-sync'
 
 // Single entry point for "run a sync" — called identically by the nightly
 // scheduler plugin (server/plugins/qbo-nightly-sync.ts) and the manual
@@ -132,11 +132,11 @@ export async function runNightlySync(dateOverride?: string) {
     const plResult = await syncPlForDateRange(qboStartDate, endDate)
 
     // Gift cards sold/redeemed on 2440 (balance sheet, so not in the P&L
-    // above). Re-pulls the whole tracking window; a failure only logs.
+    // above). Re-pulls two years of history each night; a failure only logs.
     let giftCardResult: Awaited<ReturnType<typeof syncGiftCardActivity>> | null = null
     try {
       giftCardResult = await syncGiftCardActivity(endDate)
-      if (!giftCardResult.skipped) console.log(`gift cards: ${giftCardResult.days} days, sold ${giftCardResult.sold}, redeemed ${giftCardResult.redeemed} (${GIFT_CARD_TRACKING_START} – ${endDate})`)
+      if (!giftCardResult.skipped) console.log(`gift cards: ${giftCardResult.days} days, sold ${giftCardResult.sold}, redeemed ${giftCardResult.redeemed} (${giftCardHistoryStart(endDate)} – ${endDate})`)
     } catch (err) {
       console.warn(`gift card sync failed: ${err instanceof Error ? err.message : err}`)
     }

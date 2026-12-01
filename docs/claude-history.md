@@ -6777,3 +6777,42 @@ after the move, with no special night dated there) and leaves those dates out of
 dashed "Closed · <name>" cell with a "Closed" tooltip. Side effect: July 4th, 2026 (also a holiday closure in
 production) is now unscored too. Verified locally with a temporary July 4th holiday row (removed afterwards).
 Typecheck count unchanged (282).
+
+
+## 2026-12-01 — Forecast Accuracy: forecasts left, actual right, deviation of actual from forecast
+
+Kit asked for the budget-variance reading: plan first, then what happened. The month tables now run 8 → 4 → 1 week
+out, month-start plan, live, then **Actual** (bold, last column). The chip beside each forecast was
+(forecast − actual) ÷ |actual| (+ = forecast too high); it is now (actual − forecast) ÷ |forecast| (+ = actual came in
+higher), so the sign flipped and the denominator moved to the forecast. The field is renamed `deviationPct` in
+`/api/forecast/accuracy`. The averages by lead bucket use the same % of forecast. The middle (warning) tier shows ▲ or ▼ by
+direction (before, ▲ for both). Side effects: November 2026's net income chip goes from +11,105% (÷ a −$386 actual) to
+about −101% (÷ the $42,491 plan); a forecast of 0 now has no percentage, and if the actual is non-zero the chip reads
+"⚠ not planned" (November's other expense: $0 plan, $2,950 actual). Verified locally with temporary June 2026 snapshot
+rows (removed afterwards).
+
+## 2026-12-01 — December gift card sales estimate on Cash & Loans
+
+Kit asked whether counting only net gift card cash made sense (sales spike in Nov/Dec, redemptions are spread through the year
+and "feel hidden"). Answer: net is correct for the year-end cash view, because Toast's nightly JE books each redemption as
+food/beverage revenue with no new cash, so it is already inside Net Income; counting gross sales would count it twice. What the
+cushion was missing was December itself, the biggest gift card month, so Kit asked for an estimate.
+
+QBO 2440 history (GeneralLedger, pulled read-only in production): December sales were $4,100 (2021), $4,245 (2022), $7,240
+(2023), $14,230 (2024), $23,286 (2025): 3–11× November every year. Sep–Nov 2026 sold $18,030 vs $9,040 the same months of 2025
+(1.99×).
+
+- `server/utils/gift-card-estimate.ts` (`estimateDecemberGiftCards`, pure): December sales = last December × growth (Sep 1 →
+  last synced day vs. the same days last year, clamped 0.5–3×); redemptions = that window's average per day × 31 (December
+  usually runs lower, so this leans cautious); "still to come" = estimate − December sold so far, redemptions scaled by
+  December days left; low case = last December's level. Null outside Nov 1 – Dec 30 or with no prior December.
+  As of 2026-11-30: $46,443 sales, $3,509 redemptions, +$42,934 still to come (low case +$19,777).
+- `qbo-gift-card-sync.ts`: the nightly pull now starts Jan 1 two years before the end date (`giftCardHistoryStart`), still
+  one GeneralLedger call, replaced each night. `cashflow.get.ts` sums the cushion from `GIFT_CARD_TRACKING_START` (it used
+  `gift_card_sync.start_date`, which is now the history start) and returns `giftCardDecemberEstimate`.
+- `cashflow.vue`: each outlook card gets "December gift cards still to come (estimate)" and "With December's expected gift
+  cards" under "With gift card cash"; the Holiday Gift Cards section shows the estimate, December so far, still to come, the
+  low case and how it was worked out.
+- Verified locally with the real monthly 2440 totals inserted temporarily (removed afterwards): API and page match the hand
+  check; the cushion stayed at Nov 1 → Nov 30 ($3,743) with history present. Typecheck 282 errors, none new.
+- History fills on the first production sync after deploy; until then the estimate is simply absent.

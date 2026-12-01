@@ -59,6 +59,11 @@ Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends
   non-fatal). Cash & Loans shows sold, redeemed and **net** (sold − redeemed: redemptions are revenue with no new cash)
   as a pure cushion: each outlook card adds a "With gift card cash" line under cash left after loans, plus weeks of loan
   payments; never in Net Income, breakeven, Free Cash Flow or the covenant. The manual `gift_card_plan` input is retired.
+  **December estimate** (2026-12-01, `server/utils/gift-card-estimate.ts`, shown Nov 1 – Dec 30): last December's sales × growth
+  (cards sold Sep 1 → last synced day vs. the same days last year, clamped 0.5–3×), less redemptions at that window's daily
+  average; only the part December hasn't synced yet is added, as a second "With December's expected gift cards" line; low case
+  = last December's level. The sync now keeps 2440 history from Jan 1 two years back (`giftCardHistoryStart`); the cushion
+  still sums only from `GIFT_CARD_TRACKING_START`.
 - **Old-location assets**: catch-up depreciation JE imported 2025-12-31 via Retained Earnings; Section 179
   on the new location is undecided until 2026 tax prep (see history).
 
@@ -272,10 +277,11 @@ wrapper), skipped when the projection is incomplete. Runs in `runNightlySync()` 
 (log-only on failure, logs "forecast snapshots: …"). Manual: `POST /api/forecast/snapshot` with optional
 `{ date }` takes both kinds "as of" that date (owner-only by default).
 - **Money › Forecast Accuracy** (`/forecast-accuracy`, `GET /api/forecast/accuracy`, owner-only by default
-  deny): each closed, fully synced month with snapshots shows actual vs. month-start plan and the 1/4/8-week-out
-  forecasts (nearest weekly snapshot in a lead bucket) with error chips (✓ ≤5%, ▲ ≤15%, ⚠ beyond; error =
-  (forecast − actual) ÷ |actual|, + = forecast too high), plus mean absolute % error by lead bucket for sales,
-  dine-in sales, covers and net income. States it fills in over time.
+  deny): each closed, fully synced month with snapshots shows the 8/4/1-week-out forecasts (nearest weekly snapshot
+  in a lead bucket), month-start plan and live forecast left to right, **actual last**; each forecast carries a
+  deviation chip like a budget variance (Kit, 2026-12-01): (actual − forecast) ÷ |forecast|, + = actual came in
+  higher (✓ ≤5%, ▲/▼ ≤15%, ⚠ beyond; a 0 forecast with a non-zero actual shows "⚠ not planned"). Plus the mean
+  absolute deviation (same % of forecast) by lead bucket for sales, dine-in sales, covers and net income.
 - **Covers & Spend**: `capacity.get.ts` uses a full closed or current month's own `month_start` snapshot for its
   assumed covers, max covers, capacity sales (and fill %/avg check from them); `assumed.fromSnapshot` carries the
   date. No snapshot (everything before the deploy) falls back to the model. Per-area figures are not snapshotted.

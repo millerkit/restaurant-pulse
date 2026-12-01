@@ -1,4 +1,6 @@
 import { ensureForecastsFresh } from '../utils/capacity-forecast'
+import { GIFT_CARD_TRACKING_START } from '../utils/qbo-gift-card-sync'
+import { estimateDecemberGiftCards, type DecemberGiftCardEstimate, type GiftCardDay } from '../utils/gift-card-estimate'
 // Backs the Cash Flow tab (see CLAUDE.md's Debt Service / Cash Flow tab
 // section) — the second of the "Two Parallel Views" the source brief
 // recommended: the P&L view (QBO budget, interest only, from the existing
@@ -258,15 +260,23 @@ export default defineEventHandler((event) => {
     if (b) bankSync = { throughDate: b.through_date, endingBalance: b.ending_balance, importedAt: b.imported_at }
   } catch { /* migration not applied yet */ }
   const plan = db.prepare('SELECT weekly_amount FROM reserve_plan WHERE id = 1').get() as { weekly_amount: number } | undefined
-  // Gift cards sold/redeemed on QBO 2440 since the tracking start (nightly sync).
+  // Gift cards sold/redeemed on QBO 2440 since the tracking start (nightly sync). The sync keeps two years
+  // of history (for the December estimate); the cushion only sums from GIFT_CARD_TRACKING_START.
   let giftCards: { startDate: string, throughDate: string, syncedAt: string, sold: number, redeemed: number, net: number } | null = null
+  let giftCardDecemberEstimate: DecemberGiftCardEstimate | null = null
   try {
     const gs = db.prepare('SELECT start_date, through_date, synced_at FROM gift_card_sync WHERE id = 1').get() as { start_date: string, through_date: string, synced_at: string } | undefined
     if (gs) {
       const t = db.prepare('SELECT COALESCE(SUM(sold), 0) AS sold, COALESCE(SUM(redeemed), 0) AS redeemed FROM gift_card_activity WHERE date >= ? AND date <= ?')
-        .get(gs.start_date, gs.through_date) as { sold: number, redeemed: number }
+        .get(GIFT_CARD_TRACKING_START, gs.through_date) as { sold: number, redeemed: number }
       const r2 = (n: number) => Math.round(n * 100) / 100
-      giftCards = { startDate: gs.start_date, throughDate: gs.through_date, syncedAt: gs.synced_at, sold: r2(t.sold), redeemed: r2(t.redeemed), net: r2(t.sold - t.redeemed) }
+      giftCards = { startDate: GIFT_CARD_TRACKING_START, throughDate: gs.through_date, syncedAt: gs.synced_at, sold: r2(t.sold), redeemed: r2(t.redeemed), net: r2(t.sold - t.redeemed) }
+      // Only for the year this page projects, and only once history has synced (null until then).
+      if (gs.through_date.startsWith(`${year}-`)) {
+        const days = db.prepare('SELECT date, sold, redeemed FROM gift_card_activity WHERE date >= ? AND date <= ?')
+          .all(`${year - 2}-01-01`, gs.through_date) as GiftCardDay[]
+        giftCardDecemberEstimate = estimateDecemberGiftCards(days, gs.through_date)
+      }
     }
   } catch { /* migration not applied yet */ }
 
@@ -774,6 +784,8 @@ export default defineEventHandler((event) => {
       // never part of breakeven, Net Income, FCF or the covenant.
       giftCardCushion: giftCards?.net ?? 0,
       giftCards,
+      // December gift card sales still expected (estimate; null outside Nov 1 - Dec 30 or without history).
+      giftCardDecemberEstimate,
       // Weekly loan-reserve funding rate the cushion's runway is measured against.
       giftCardWeeklyRate: reserveState.sustainability && reserveState.sustainability.weeksBeforeCatchUp > 0
         ? reserveState.sustainability.minimumDepositsBeforeCatchUp / reserveState.sustainability.weeksBeforeCatchUp
