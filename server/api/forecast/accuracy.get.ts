@@ -1,7 +1,9 @@
 // Forecast Accuracy report data (dynamic budgeting step 3). For each closed, fully synced month
-// that has forecast snapshots: actuals per metric, and each snapshot's error
-// = (forecast - actual) / |actual|, with lead time = weeks from snapshot_date to the month's 1st
-// (negative = taken during the month). Positive error = the forecast was too high.
+// that has forecast snapshots: actuals per metric, and how far the actual landed from each snapshot's
+// forecast: deviation = (actual - forecast) / |forecast| (Kit, 2026-12-01: read like budget variance,
+// plan first, then what happened). Positive = the actual came in above the forecast. A forecast of 0
+// has no percentage (deviationPct null). Lead time = weeks from snapshot_date to the month's 1st
+// (negative = taken during the month).
 import { CORE_REVENUE_ACCOUNT_NUMBERS } from '../../utils/core-revenue'
 import { netIncomeOf } from '../../utils/forecast-snapshots'
 
@@ -47,8 +49,8 @@ export default defineEventHandler(() => {
   const covSum = db.prepare('SELECT SUM(covers) AS covers FROM daily_toast_metrics WHERE date BETWEEN ? AND ?')
   const snapRows = db.prepare('SELECT * FROM forecast_snapshots WHERE year = ? AND month = ?')
 
-  type Err = { forecast: number, errorPct: number | null }
-  const bucketStats = new Map<string, Map<string, number[]>>() // bucket -> metric -> |error| list
+  type Err = { forecast: number, deviationPct: number | null }
+  const bucketStats = new Map<string, Map<string, number[]>>() // bucket -> metric -> |deviation| list
 
   const months = closed.map(({ year, month }) => {
     const start = `${year}-${pad(month)}-01`
@@ -75,12 +77,12 @@ export default defineEventHandler(() => {
       }
       if (!(ACCURACY_METRICS as readonly string[]).includes(r.metric)) continue
       const actual = actuals[r.metric]
-      s.forecasts[r.metric] = { forecast: r.value, errorPct: actual != null && actual !== 0 ? (r.value - actual) / Math.abs(actual) : null }
+      s.forecasts[r.metric] = { forecast: r.value, deviationPct: actual != null && r.value !== 0 ? (actual - r.value) / Math.abs(r.value) : null }
     }
     const snapshots = [...bySnap.values()].sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate))
 
     // Bucket every snapshot, keep the one nearest each bucket's target for the month table,
-    // and feed every snapshot's error into the summary.
+    // and feed every snapshot's deviation into the summary.
     const bucketOf = (s: typeof snapshots[number]) => {
       if (s.source === 'live') return 'live'
       // Only the snapshot taken on the month's own 1st is its frozen plan; an earlier month's
@@ -98,9 +100,9 @@ export default defineEventHandler(() => {
       const stats = bucketStats.get(key) ?? new Map<string, number[]>()
       bucketStats.set(key, stats)
       for (const [metric, e] of Object.entries(s.forecasts)) {
-        if (e.errorPct == null) continue
+        if (e.deviationPct == null) continue
         const list = stats.get(metric) ?? []
-        list.push(Math.abs(e.errorPct))
+        list.push(Math.abs(e.deviationPct))
         stats.set(metric, list)
       }
     }

@@ -3,7 +3,7 @@ import site from '~/config/site.json'
 
 useHead({ title: `${site.restaurantName} — Forecast Accuracy` })
 
-type Err = { forecast: number, errorPct: number | null }
+type Err = { forecast: number, deviationPct: number | null }
 type Row = { bucket: string, label: string, snapshotDate: string, kind: string, source: string, leadWeeks: number, forecasts: Record<string, Err> }
 type Month = { year: number, month: number, actuals: Record<string, number | null>, rows: Row[] }
 type Summary = { bucket: string, label: string, mape: Record<string, { meanAbsPct: number, n: number } | null> }
@@ -11,11 +11,12 @@ type Accuracy = { months: Month[], summary: Summary[], snapshotCount: number, fi
 
 const { data, pending, error, refresh } = await useFetch<Accuracy>('/api/forecast/accuracy', { lazy: true })
 
+// Forecasts left to right in the order they were made (earliest first), then the actual on the right.
 const COLUMNS = [
-  { key: 'month_start', label: 'Month-start plan' },
-  { key: 'w1', label: '1 week out' },
+  { key: 'w8', label: '8 weeks out' },
   { key: 'w4', label: '4 weeks out' },
-  { key: 'w8', label: '8 weeks out' }
+  { key: 'w1', label: '1 week out' },
+  { key: 'month_start', label: 'Month-start plan' }
 ]
 const METRICS: { key: string, label: string, kind: 'money' | 'count', live?: boolean }[] = [
   { key: 'sales', label: 'Total sales', kind: 'money' },
@@ -40,19 +41,30 @@ const fmtMoney = (v: number) => `${v < 0 ? '−' : ''}$${Math.abs(Math.round(v))
 const fmt = (kind: 'money' | 'count', v: number | null | undefined) => v == null ? '—' : kind === 'money' ? fmtMoney(v) : Math.round(v).toLocaleString()
 const fmtDate = (s: string) => new Date(`${s}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 
-// Status is always icon + words, never color alone. Positive = forecast was too high.
-function errChip(e: number | null | undefined) {
-  if (e == null) return null
+// How far the actual landed from the forecast: (actual − forecast) ÷ |forecast|, + = actual came in higher.
+// Status is always icon + words, never color alone; the color grades the size of the miss, not good/bad.
+function pctText(pct: number) { return `${pct < 10 ? pct.toFixed(1) : Math.round(pct)}%` }
+function devChip(e: number | null | undefined, forecast: number, actual: number | null | undefined) {
+  if (e == null) {
+    // A forecast of 0 has no percentage; say so when something did land.
+    return forecast === 0 && actual != null && actual !== 0 ? { cls: 'critical', text: '⚠ not planned' } : null
+  }
   const pct = Math.abs(e) * 100
-  const text = `${e > 0 ? '+' : e < 0 ? '−' : ''}${pct < 10 ? pct.toFixed(1) : Math.round(pct)}%`
+  const text = `${e > 0 ? '+' : e < 0 ? '−' : ''}${pctText(pct)}`
   if (pct <= 5) return { cls: 'good', text: `✓ ${text}` }
-  if (pct <= 15) return { cls: 'warning', text: `▲ ${text}` }
+  if (pct <= 15) return { cls: 'warning', text: `${e > 0 ? '▲' : '▼'} ${text}` }
   return { cls: 'critical', text: `⚠ ${text}` }
 }
-// Average size of miss: no direction, so no sign.
+// Average size of miss: no direction, so no sign or arrow.
 function missChip(v: number) {
-  const c = errChip(v)!
-  return { cls: c.cls, text: c.text.replace('+', '') }
+  const pct = Math.abs(v) * 100
+  if (pct <= 5) return { cls: 'good', text: `✓ ${pctText(pct)}` }
+  if (pct <= 15) return { cls: 'warning', text: pctText(pct) }
+  return { cls: 'critical', text: `⚠ ${pctText(pct)}` }
+}
+function cellChip(m: Month, bucket: string, metric: string) {
+  const c = cell(m, bucket, metric)
+  return c ? devChip(c.deviationPct, c.forecast, m.actuals[metric]) : null
 }
 
 function cell(m: Month, bucket: string, metric: string) {
@@ -90,14 +102,15 @@ function columnNote(m: Month, bucket: string) {
             {{ data.snapshotCount }} snapshot{{ data.snapshotCount === 1 ? '' : 's' }} saved so far, {{ fmtDate(data.firstSnapshot!) }} – {{ fmtDate(data.lastSnapshot!) }}.
           </template>
           <template v-else>No snapshots saved yet; the first is taken after the next nightly sync.</template>
-          Errors compare the forecast to the actual: ▲ / + means the forecast was too high, − means too low.
+          Each forecast is followed by how far the actual landed from it, as a % of the forecast:
+          ▲ / + means the actual came in higher than forecast, ▼ / − means lower.
         </span>
       </section>
 
       <section v-if="data.summary.length">
         <div class="section-head">
           <div class="section-label">Average miss by how far ahead</div>
-          <div class="section-note">Average size of the error (ignoring direction) across every closed month and snapshot in that group.</div>
+          <div class="section-note">Average size of the miss (ignoring direction, as a % of the forecast) across every closed month and snapshot in that group.</div>
         </div>
         <div class="pl-table-card">
           <table class="pl-table">
@@ -135,36 +148,36 @@ function columnNote(m: Month, bucket: string) {
         </div>
         <div class="pl-table-card">
           <table class="pl-table">
-            <caption>{{ MONTH_NAMES[m.month - 1] }} {{ m.year }}: forecasts versus actual</caption>
+            <caption>{{ MONTH_NAMES[m.month - 1] }} {{ m.year }}: forecasts, then actual</caption>
             <thead>
               <tr>
                 <th scope="col">&nbsp;</th>
-                <th scope="col">Actual</th>
                 <th v-for="c in COLUMNS" :key="c.key" scope="col">
                   {{ c.label }}
                   <span v-if="columnNote(m, c.key)" class="hint">{{ columnNote(m, c.key) }}</span>
                 </th>
                 <th scope="col">Live, during month</th>
+                <th scope="col" class="actual-col">Actual</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="metric in METRICS" :key="metric.key">
                 <th scope="row">{{ metric.label }}</th>
-                <td class="amount">{{ fmt(metric.kind, m.actuals[metric.key]) }}</td>
                 <td v-for="c in COLUMNS" :key="c.key" class="amount">
                   <template v-if="cell(m, c.key, metric.key)">
                     {{ fmt(metric.kind, cell(m, c.key, metric.key)!.forecast) }}
-                    <span v-if="errChip(cell(m, c.key, metric.key)!.errorPct)" :class="['chip', errChip(cell(m, c.key, metric.key)!.errorPct)!.cls]">{{ errChip(cell(m, c.key, metric.key)!.errorPct)!.text }}</span>
+                    <span v-if="cellChip(m, c.key, metric.key)" :class="['chip', cellChip(m, c.key, metric.key)!.cls]">{{ cellChip(m, c.key, metric.key)!.text }}</span>
                   </template>
                   <template v-else>—</template>
                 </td>
                 <td class="amount">
                   <template v-if="metric.live && cell(m, 'live', metric.key)">
                     {{ fmt(metric.kind, cell(m, 'live', metric.key)!.forecast) }}
-                    <span v-if="errChip(cell(m, 'live', metric.key)!.errorPct)" :class="['chip', errChip(cell(m, 'live', metric.key)!.errorPct)!.cls]">{{ errChip(cell(m, 'live', metric.key)!.errorPct)!.text }}</span>
+                    <span v-if="cellChip(m, 'live', metric.key)" :class="['chip', cellChip(m, 'live', metric.key)!.cls]">{{ cellChip(m, 'live', metric.key)!.text }}</span>
                   </template>
                   <template v-else>—</template>
                 </td>
+                <td class="amount actual-col">{{ fmt(metric.kind, m.actuals[metric.key]) }}</td>
               </tr>
             </tbody>
           </table>
@@ -185,5 +198,6 @@ function columnNote(m: Month, bucket: string) {
   overflow-x: auto;
 }
 .pl-table .chip { margin-left: 6px; }
+.actual-col { font-weight: 600; border-left: 1px solid var(--hair); }
 .hint { display: block; font-size: 11px; font-weight: 400; color: var(--ink-3); }
 </style>
