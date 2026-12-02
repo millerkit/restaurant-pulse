@@ -253,7 +253,7 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
 ## Navigation map
 
 Defined in `app/utils/navigation.ts`, rendered by `app/layouts/default.vue` (bottom bar on phones).
-Home: Summary (`/`, every role; see below), This Week (`/this-week`; kitchen role: `/kitchen-week`). Sales (a section opens on its first tab): Covers & Spend (`/capacity`; includes the weekly covers/night trend by area, `/api/capacity/area-trends`: complete weeks only, buyout/event/closed nights left out, an area's empty night counts as 0), Daily Results (`/pl/revenue-calendar`, sales
+Home: Summary (`/`, every role; see below), This Week (`/this-week`; kitchen role: `/kitchen-week`). Sales (a section opens on its first tab): Covers & Spend (`/capacity`; includes the weekly covers/night trend by area, `/api/capacity/area-trends`: complete weeks only, buyout/event/closed nights left out, an area's empty night counts as 0; week dates along the bottom, hover or tap a week for its value in every row), Daily Results (`/pl/revenue-calendar`, sales
 and profit views; the profit view leaves out Mondays and holiday closures unless a special night is dated there, listing any money that landed on them; the sales view shows a holiday closure as "Closed · name", never scored), Seasonal Trends (`/historical`). Team: Kitchen Hours &
 Cost (`/kitchen-labor`), FOH Hours (`/foh-hours`, GM/Floor Manager; hours per person, no dollars; `server/utils/foh-hours-report.ts`, see "FOH Hours" below), Benefits Eligibility (`/staff-hours`). Money: Profit & Loss (`/pl`, month and year to date
 from QBO actuals via `/api/pl`), Budget Check (`/budget`), Cash & Loans (`/cashflow`), Forecast Accuracy (`/forecast-accuracy`, owner). Planning: Budget (`/budget/edit`), Sales Plan

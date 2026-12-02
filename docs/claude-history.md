@@ -6816,3 +6816,14 @@ QBO 2440 history (GeneralLedger, pulled read-only in production): December sales
 - Verified locally with the real monthly 2440 totals inserted temporarily (removed afterwards): API and page match the hand
   check; the cushion stayed at Nov 1 → Nov 30 ($3,743) with history present. Typecheck 282 errors, none new.
 - History fills on the first production sync after deploy; until then the estimate is simply absent.
+
+## 2026-12-02 — Covers & Spend: week dates on the area trend sparklines
+
+Kit asked for a way to see which week each point on the "Weekly covers/night trend, by area" sparklines is. Added both:
+a "Week of" date axis row (a tfoot under the Trend column; ticks for every week, labels every 3rd week anchored on the latest)
+and a hover readout: one invisible hit column per week (so the whole height is hoverable, not just the 2px dot); hovering
+draws a dashed guide at that week in every area's row, enlarges the dot, shows "Week of Nov 23: 51.6/night · 6 nights" above
+the hovered row, and switches the axis to just that week's date. Tap toggles it on touch screens. Replaces the native
+`<title>` tooltips on the dots. `app/pages/capacity/index.vue` only (shared `trendX`, `trendHover`, `trendAxisLabels`).
+Typecheck unchanged (same 8 pre-existing errors in that file). Not checked in a browser: local dev needed the Basic Auth
+sign-in and Kit chose to check it themself.

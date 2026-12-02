@@ -39,6 +39,28 @@ const { data: trendData } = await useFetch<{ asOfAreaDate: string | null, throug
 // ---- weekly covers/night trend sparklines ----
 const TREND_W = 220
 const TREND_H = 48
+const TREND_PAD = 5
+const trendX = (i: number, n: number) => TREND_PAD + (i * (TREND_W - 2 * TREND_PAD)) / Math.max(n - 1, 1)
+// Hovering a week in any row highlights that week in every row and on the date axis.
+const trendHover = ref<{ idx: number, areaId: number } | null>(null)
+const trendWeeks = computed(() => trendData.value?.areaTrends?.[0]?.points.map(p => p.weekStart) ?? [])
+// Date axis under the sparklines: every 3rd week, anchored on the latest so it is always labeled.
+const trendAxisLabels = computed(() => {
+  const n = trendWeeks.value.length
+  return trendWeeks.value
+    .map((w, i) => ({ i, x: trendX(i, n), label: fmtDate(w), show: (n - 1 - i) % 3 === 0 }))
+})
+function trendTooltip(t: { areaId: number, points: { weekStart: string, nights: number, coversPerNight: number | null }[] }) {
+  const h = trendHover.value
+  if (!h || h.areaId !== t.areaId) return null
+  const p = t.points[h.idx]
+  if (!p) return null
+  const x = trendX(h.idx, t.points.length)
+  const text = p.coversPerNight == null
+    ? `Week of ${fmtDate(p.weekStart)}: no open nights`
+    : `Week of ${fmtDate(p.weekStart)}: ${fmtCoversPerNight(p.coversPerNight)}/night · ${p.nights} night${p.nights === 1 ? '' : 's'}`
+  return { text, leftPct: (x / TREND_W) * 100 }
+}
 const trendRows = computed(() => {
   const trends = trendData.value?.areaTrends ?? []
   return trends.map((t) => {
@@ -52,12 +74,12 @@ const trendRows = computed(() => {
     const span = Math.max(hi - lo, mean * 0.2, 1)
     const yMin = (lo + hi) / 2 - span / 2
     const yMax = yMin + span
-    const pad = 5
-    const x = (i: number) => pad + (i * (TREND_W - 2 * pad)) / Math.max(t.points.length - 1, 1)
+    const pad = TREND_PAD
+    const x = (i: number) => trendX(i, t.points.length)
     const y = (v: number) => TREND_H - pad - ((v - yMin) / (yMax - yMin)) * (TREND_H - 2 * pad)
     const dots = t.points
-      .map((p, i) => ({ weekStart: p.weekStart, nights: p.nights, value: p.coversPerNight, x: x(i), y: p.coversPerNight == null ? 0 : y(p.coversPerNight) }))
-      .filter((d): d is { weekStart: string, nights: number, value: number, x: number, y: number } => d.value != null)
+      .map((p, i) => ({ idx: i, weekStart: p.weekStart, nights: p.nights, value: p.coversPerNight, x: x(i), y: p.coversPerNight == null ? 0 : y(p.coversPerNight) }))
+      .filter((d): d is { idx: number, weekStart: string, nights: number, value: number, x: number, y: number } => d.value != null)
     // Break the line across weeks with no open nights rather than bridging them.
     let path = ''
     let prevIdx = -2
@@ -782,14 +804,29 @@ async function save() {
                 <tr v-for="t in trendRows" :key="t.areaId">
                   <th scope="row" style="text-transform: capitalize;">{{ t.areaName }}</th>
                   <td class="trend-cell">
-                    <svg :viewBox="`0 0 ${TREND_W} ${TREND_H}`" :width="TREND_W" :height="TREND_H" role="img"
-                         :aria-label="`${t.areaName} weekly covers per night: ${t.points.map(p => p.coversPerNight == null ? 'none' : fmtCoversPerNight(p.coversPerNight)).join(', ')}`">
-                      <path class="trend-line" :d="t.path" />
-                      <circle v-for="(p, i) in t.dots" :key="i" class="trend-dot" :class="{ last: i === t.dots.length - 1 }"
-                              :cx="p.x" :cy="p.y" :r="i === t.dots.length - 1 ? 3.5 : 2">
-                        <title>Week of {{ fmtDate(p.weekStart) }}: {{ fmtCoversPerNight(p.value) }}/night over {{ p.nights }} nights</title>
-                      </circle>
-                    </svg>
+                    <div class="trend-wrap">
+                      <svg :viewBox="`0 0 ${TREND_W} ${TREND_H}`" :width="TREND_W" :height="TREND_H" role="img"
+                           :aria-label="`${t.areaName} weekly covers per night: ${t.points.map(p => `week of ${fmtDate(p.weekStart)} ${p.coversPerNight == null ? 'none' : fmtCoversPerNight(p.coversPerNight)}`).join(', ')}`"
+                           @mouseleave="trendHover = null">
+                        <line v-if="trendHover" class="trend-guide"
+                              :x1="trendX(trendHover.idx, t.points.length)" :x2="trendX(trendHover.idx, t.points.length)" y1="0" :y2="TREND_H" />
+                        <path class="trend-line" :d="t.path" />
+                        <circle v-for="(p, i) in t.dots" :key="i" class="trend-dot"
+                                :class="{ last: i === t.dots.length - 1, hovered: trendHover?.idx === p.idx }"
+                                :cx="p.x" :cy="p.y" :r="trendHover?.idx === p.idx ? 4 : i === t.dots.length - 1 ? 3.5 : 2" />
+                        <!-- One invisible hit column per week, so the whole height is hoverable, not just the dot -->
+                        <rect v-for="(p, i) in t.points" :key="`hit-${i}`" class="trend-hit"
+                              :x="trendX(i, t.points.length) - (TREND_W - 2 * TREND_PAD) / Math.max(t.points.length - 1, 1) / 2"
+                              y="0" :width="(TREND_W - 2 * TREND_PAD) / Math.max(t.points.length - 1, 1)" :height="TREND_H"
+                              @mouseenter="trendHover = { idx: i, areaId: t.areaId }"
+                              @click="trendHover = trendHover?.idx === i && trendHover?.areaId === t.areaId ? null : { idx: i, areaId: t.areaId }" />
+                      </svg>
+                      <div v-if="trendTooltip(t)" class="trend-tip"
+                           :class="{ 'edge-left': trendTooltip(t)!.leftPct < 25, 'edge-right': trendTooltip(t)!.leftPct > 75 }"
+                           :style="{ left: `${trendTooltip(t)!.leftPct}%` }" role="status">
+                        {{ trendTooltip(t)!.text }}
+                      </div>
+                    </div>
                   </td>
                   <td class="derived trend-change" :class="t.change?.dir">
                     <template v-if="t.change">
@@ -805,6 +842,30 @@ async function save() {
                   <td class="derived">{{ fmtPct(t.fill4) }}</td>
                 </tr>
               </tbody>
+              <tfoot v-if="trendWeeks.length">
+                <tr class="trend-axis-row">
+                  <th scope="row"><small>Week of</small></th>
+                  <td class="trend-cell">
+                    <svg :viewBox="`0 0 ${TREND_W} 18`" :width="TREND_W" height="18" aria-hidden="true">
+                      <line v-for="a in trendAxisLabels" :key="`tick-${a.i}`" class="trend-tick"
+                            :x1="a.x" :x2="a.x" y1="0" :y2="a.show || trendHover?.idx === a.i ? 4 : 2.5" />
+                      <template v-if="trendHover">
+                        <text class="trend-axis-label hovered" :x="trendAxisLabels[trendHover.idx]?.x" y="15"
+                              :text-anchor="trendHover.idx === 0 ? 'start' : trendHover.idx === trendWeeks.length - 1 ? 'end' : 'middle'">
+                          {{ trendAxisLabels[trendHover.idx]?.label }}
+                        </text>
+                      </template>
+                      <template v-else>
+                        <text v-for="a in trendAxisLabels.filter(l => l.show)" :key="`lbl-${a.i}`" class="trend-axis-label"
+                              :x="a.x" y="15" :text-anchor="a.i === 0 ? 'start' : a.i === trendWeeks.length - 1 ? 'end' : 'middle'">
+                          {{ a.label }}
+                        </text>
+                      </template>
+                    </svg>
+                  </td>
+                  <td colspan="5" />
+                </tr>
+              </tfoot>
             </table>
           </div>
         </section>
@@ -1091,6 +1152,23 @@ async function save() {
 .trend-change.up { color: var(--good); }
 .trend-change.down { color: var(--shortfall-deep); }
 .trend-dot.last { stroke: var(--surface); stroke-width: 1.5; }
+.trend-dot.hovered { stroke: var(--surface); stroke-width: 1.5; }
+.trend-wrap { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; }
+.trend-hit { fill: transparent; cursor: crosshair; }
+.trend-guide { stroke: var(--ink-3, #888); stroke-width: 1; stroke-dasharray: 2 2; opacity: 0.6; }
+.trend-tip {
+  position: absolute; bottom: calc(100% - 2px); transform: translateX(-50%);
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+  border-radius: 6px; padding: 3px 8px; font-size: 0.78rem; white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); pointer-events: none; z-index: 2;
+}
+.trend-tip.edge-left { transform: translateX(-12%); }
+.trend-tip.edge-right { transform: translateX(-88%); }
+.trend-axis-row th, .trend-axis-row td { padding-top: 0; padding-bottom: 6px; border-bottom: none; }
+.trend-axis-row th small { font-weight: 400; color: var(--ink-3, #888); }
+.trend-tick { stroke: var(--ink-3, #888); stroke-width: 1; }
+.trend-axis-label { font-size: 10px; fill: var(--ink-3, #888); }
+.trend-axis-label.hovered { fill: var(--ink); font-weight: 600; }
 .state-note { padding: 40px 0; text-align: center; color: var(--ink-3); font-size: 14px; }
 
 /* ---------- sub-tab nav (Capacity Pace / Edit Capacity) ---------- */
