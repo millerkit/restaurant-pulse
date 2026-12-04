@@ -21,7 +21,9 @@ export default defineEventHandler(async (event) => {
   const tz = useRuntimeConfig().qbo?.syncTimeZone
   ensureForecastsFresh(db, tz)
   const role = ((event.context.auth as { role?: Role } | undefined)?.role ?? 'owner') as Role
-  const today = restaurantToday(tz)
+  // Dev only: ?asOf=YYYY-MM-DD shows the summary as of another day (local data is often weeks behind).
+  const asOf = import.meta.dev ? String(getQuery(event).asOf ?? '') : ''
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(asOf) ? asOf : restaurantToday(tz)
 
   let cash: CashInputs | null = null
   if (role === 'owner') {

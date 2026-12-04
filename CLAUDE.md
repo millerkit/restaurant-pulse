@@ -292,9 +292,13 @@ wrapper), skipped when the projection is incomplete. Runs in `runNightlySync()` 
 
 A few plain sentences on how we've been doing: **this week so far** (the current Tue–Sun through the last synced night,
 its own headline and night strip with "Tonight"/"To come" tiles; hidden on Mondays/Tuesdays until a night of it syncs), then
-**last week** (last complete Tue–Sun, own headline and strip), this month so far, Cash and loans (owner
-only), looking ahead (next 2 weeks), plus a six-night strip, one progress bar and an optional owners' note
-(`home_summary_note`, migration 0023, owner-only `POST /api/home-summary/note`). Rules-based, not an AI writer
+**last week** (last complete Tue–Sun, own headline and strip), this month so far, looking ahead (next 2 weeks), last month's
+results, Cash and loans (owner only), plus an optional owners' note (`home_summary_note`, migration 0023, owner-only
+`POST /api/home-summary/note`). **Layout (2026-12-04, Kit: attractive, concise, readable)**: key numbers are stat tiles (a
+Fact's `stat`, fixed order: sales, guests, spend; month: projected dine-in, guests; last month: profit, food & drink, labor;
+cash: reserve, loans due, gift cards); only what the tiles and night strip don't say stays a sentence (busiest/quietest night
+and "closed for X" sentences were dropped; the strip shows a holiday or event name). Weeks on the left, other sections in a
+340px side column at ≥ 1100px. No progress bar. Dev only: `/?asOf=YYYY-MM-DD` shows the summary as of another day. Rules-based, not an AI writer
 (`server/utils/home-summary.ts`): each finding is a fact with a tone, a size and the **roles allowed to see it, filtered
 before any sentence or headline is built**. Kit's decisions: the softer tone for everyone, **good news first** (each
 section sorts good → neutral → concern, main facts before details); the GM sees profit (same figure as the owner: owner

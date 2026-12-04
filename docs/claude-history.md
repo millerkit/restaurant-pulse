@@ -6827,3 +6827,21 @@ the hovered row, and switches the axis to just that week's date. Tap toggles it 
 `<title>` tooltips on the dots. `app/pages/capacity/index.vue` only (shared `trendX`, `trendHover`, `trendAxisLabels`).
 Typecheck unchanged (same 8 pre-existing errors in that file). Not checked in a browser: local dev needed the Basic Auth
 sign-in and Kit chose to check it themself.
+
+
+## 2026-12-04 — Home › Summary: stat tiles, fewer sentences, two columns
+
+Kit asked to make the Summary "more attractive, concise, and readable", dropping points not critical for a quick team overview.
+- `server/utils/home-summary.ts`: a Fact may carry a `stat` (label, value, short note, optional ▲/▼ direction, fixed order);
+  stat facts render as tiles and no longer as sentences. A calmed sales-side concern (sales on/above goal) keeps its tile as a
+  neutral number (`calmStat` strips the comparison). This week got a neutral spend tile so its row matches last week's.
+  Removed: last week's busiest-night and quietest-night sentences and the "We were closed Thursday for X" sentence (the night
+  strip shows each, and now carries a `sub` line with the holiday or event name), and the month progress bar (`progress` is
+  gone from the payload; projected dine-in vs. plan is a tile). Last closed month's profit / food & drink / labor (and the
+  kitchen's food cost) moved from "<Month> so far" into their own "<Prev month> results" section, linked to Profit & Loss.
+  Section order: this month, looking ahead, last month, cash. Stale-booking-pace sentence shortened.
+- `toastThrough` / `salesThrough` are capped at `today` (no change in production) so the dev-only `?asOf=` (route +
+  page, `import.meta.dev`) gives an honest as-of view of the stale local database.
+- `app/pages/index.vue`: weeks in the main column, other sections in a 340px side column at ≥ 1100px; section titles are small
+  caps; strip legend lists only the marks shown; footnote shortened. Tile marks pair color with ▲/▼/✓/⚠ (design rule).
+- Verified locally at 1400px, 800px and mobile with `?asOf=2026-07-31` and `2026-11-06`; typecheck 282 errors before and after.
