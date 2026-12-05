@@ -29,6 +29,8 @@ type AreaTrend = {
   points: { weekStart: string, nights: number, coversPerNight: number | null }[]
 }
 
+type WeekdayRow = { dow: number, nights: number, avgCovers: number | null, recent4Nights: number, recent4AvgCovers: number | null }
+
 const addDays = (d: string, n: number): string => {
   const dt = new Date(`${d}T00:00:00Z`)
   dt.setUTCDate(dt.getUTCDate() + n)
@@ -45,7 +47,7 @@ export default defineEventHandler(() => {
     FROM capacity_areas ORDER BY id
   `).all() as AreaRow[]
   const { date: asOfAreaDate } = db.prepare('SELECT MAX(date) AS date FROM daily_toast_area_metrics').get() as { date: string | null }
-  if (!asOfAreaDate) return { asOfAreaDate, throughDate: null, excludedNights: [], areaTrends: [] as AreaTrend[] }
+  if (!asOfAreaDate) return { asOfAreaDate, throughDate: null, excludedNights: [], areaTrends: [] as AreaTrend[], byWeekday: [] as WeekdayRow[] }
 
   // Last complete week ends on the Sunday on/before the last synced date.
   const lastSunday = weekday(asOfAreaDate) === 0 ? asOfAreaDate : addDays(asOfAreaDate, -weekday(asOfAreaDate))
@@ -124,5 +126,15 @@ export default defineEventHandler(() => {
     }
   })
 
-  return { asOfAreaDate, throughDate: lastSunday, excludedNights, areaTrends }
+  // Whole-restaurant covers by weekday (Tue-Sun), same regular nights as above; "recent" = last 4 weeks.
+  const recentStart = weeks[weeks.length - 4]!
+  const coversByDate = new Map(totals.map(t => [t.date, t.covers]))
+  const byWeekday: WeekdayRow[] = [2, 3, 4, 5, 6, 0].map((dow) => {
+    const all = openDates.filter(d => weekday(d) === dow)
+    const rec = all.filter(d => d >= recentStart)
+    const avg = (l: string[]) => l.length ? l.reduce((t, d) => t + (coversByDate.get(d) ?? 0), 0) / l.length : null
+    return { dow, nights: all.length, avgCovers: avg(all), recent4Nights: rec.length, recent4AvgCovers: avg(rec) }
+  })
+
+  return { asOfAreaDate, throughDate: lastSunday, excludedNights, areaTrends, byWeekday }
 })

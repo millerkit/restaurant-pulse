@@ -34,7 +34,7 @@ type Period = { start: string, end: string, isFuture: boolean, isCurrent: boolea
 type AreaBreakdownRow = { areaId: number, areaName: string, assumedCoversPerNight: number, assumedPerCover: number, actualCoversPerNight: number | null, actualNights?: number, byWeekday?: Record<number, { covers: number, nights: number }>, actualPerCover: number | null }
 
 const { data: paceData, pending: pacePending, error: paceError, refresh: paceRefresh } = await useFetch('/api/capacity')
-const { data: trendData } = await useFetch<{ asOfAreaDate: string | null, throughDate: string | null, excludedNights: { date: string, kind: string, note: string | null }[], areaTrends: { areaId: number, areaName: string, capacity: number | null, recent4WeekCoversPerNight: number | null, prior4WeekCoversPerNight: number | null, points: { weekStart: string, nights: number, coversPerNight: number | null }[] }[] }>('/api/capacity/area-trends')
+const { data: trendData } = await useFetch<{ asOfAreaDate: string | null, throughDate: string | null, excludedNights: { date: string, kind: string, note: string | null }[], byWeekday?: { dow: number, nights: number, avgCovers: number | null, recent4Nights: number, recent4AvgCovers: number | null }[], areaTrends: { areaId: number, areaName: string, capacity: number | null, recent4WeekCoversPerNight: number | null, prior4WeekCoversPerNight: number | null, points: { weekStart: string, nights: number, coversPerNight: number | null }[] }[] }>('/api/capacity/area-trends')
 
 // ---- weekly covers/night trend sparklines ----
 const TREND_W = 220
@@ -870,6 +870,43 @@ async function save() {
           </div>
         </section>
 
+        <section v-if="trendData?.byWeekday?.some(w => w.nights)">
+          <div class="section-head">
+            <div class="section-label">Average Covers By Night</div>
+            <div class="section-note">
+              Whole restaurant, same {{ trendRows[0]?.points.length ?? 12 }} complete weeks and regular service nights as the trend above (buyouts, events and closures left out).
+            </div>
+          </div>
+          <div class="pl-table-card">
+            <table class="pl-table">
+              <caption>Average covers per regular service night, by day of the week</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Night</th>
+                  <th scope="col">Avg Covers</th>
+                  <th scope="col">Nights</th>
+                  <th scope="col">Last 4 Weeks</th>
+                  <th scope="col">vs. Avg</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="w in trendData.byWeekday" :key="w.dow">
+                  <th scope="row">{{ ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][w.dow] }}</th>
+                  <td class="derived">{{ w.avgCovers == null ? '—' : Math.round(w.avgCovers) }}</td>
+                  <td class="derived">{{ w.nights }}</td>
+                  <td class="derived">{{ w.recent4AvgCovers == null ? '—' : Math.round(w.recent4AvgCovers) }}</td>
+                  <td class="derived">
+                    <template v-if="w.avgCovers != null && w.recent4AvgCovers != null && w.avgCovers > 0">
+                      {{ w.recent4AvgCovers >= w.avgCovers * 1.05 ? '▲' : w.recent4AvgCovers <= w.avgCovers * 0.95 ? '▼' : '►' }}
+                      {{ w.recent4AvgCovers >= w.avgCovers ? '+' : '−' }}{{ Math.abs((w.recent4AvgCovers / w.avgCovers - 1) * 100).toFixed(0) }}%
+                    </template>
+                    <template v-else>—</template>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
 
           <!-- Month by month, one at a time -->
           <section>
