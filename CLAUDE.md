@@ -189,6 +189,7 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   (event and catering money paid ahead). Chef's Counter prepaid tickets (Stripe) stopped ~2026-11-06 and now
   go through Toast, so the Toast % should drift up as the window rolls. See history. Pins:
   `budget_targets.pinned` / `auto_amount`. Everything else in the budget is entered by hand (Staffing Plan for labor).
+- **Budget Check pace (2026-12-05)**: current-month labor is judged by Friday paychecks landed through yesterday (`payrollFractionThrough`, `shared/utils/labor-model.ts`), not operating days; ICHRA Administration (6065) is a once-a-month charge; variable opex other than 62xx fees is compared to the whole month's budget (can be over, never behind). Account list: `paceFactorFor` in `overspending-detail.get.ts`. See history.
 - **Special nights and holidays**: holidays are dated (`holiday_closures`, Settings); buyouts, closures,
   off-site and event nights are dated `special_nights` (Sales Plan). A non-buyout night replaces a normal
   night with its own expected dine-in revenue; a buyout stays a normal night and adds (its price − that

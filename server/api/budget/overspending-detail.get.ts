@@ -95,6 +95,8 @@ function localToday(timeZone: string): string {
   return `${get('year')}-${get('month')}-${get('day')}`
 }
 
+import { payrollFractionThrough } from '#shared/utils/labor-model'
+
 export default defineEventHandler((event) => {
   const db = useDb()
 
@@ -141,7 +143,7 @@ export default defineEventHandler((event) => {
   // tile) can say WHICH accounts are behind the overrun. Added 2026-11-07
   // after the user pointed out "Other Operating Expenses +1374%" didn't say
   // what inside it was costly. Same proration rules as the subcategory totals.
-  type AcctRow = { label: string, account: string, total: number }
+  type AcctRow = { label: string, account: string, total: number, num?: string | null }
   function accountTotalsForRange(category: 'cogs' | 'labor' | 'opex', start: string, end: string, costBehavior?: 'fixed' | 'variable'): AcctRow[] {
     return db.prepare(`
       SELECT ${LABEL_CASE} AS label, a.name AS account, SUM(dli.amount) AS total
@@ -153,13 +155,27 @@ export default defineEventHandler((event) => {
   }
   function accountBudgetForMonth(category: 'cogs' | 'labor' | 'opex', year: number, month: number, costBehavior?: 'fixed' | 'variable'): AcctRow[] {
     return db.prepare(`
-      SELECT ${LABEL_CASE} AS label, a.name AS account, SUM(bt.amount) AS total
+      SELECT ${LABEL_CASE} AS label, a.name AS account, a.account_number AS num, SUM(bt.amount) AS total
       FROM budget_targets bt JOIN accounts a ON a.id = bt.account_id
       WHERE a.category = ? AND bt.year = ? AND bt.month = ?
         AND NOT EXISTS (SELECT 1 FROM accounts c WHERE c.parent_account_id = a.id)
         ${costBehavior ? 'AND a.cost_behavior = ?' : ''}
       GROUP BY a.id
     `).all(...(costBehavior ? [category, year, month, costBehavior] : [category, year, month])) as AcctRow[]
+  }
+  // How much of a current-month account's budget should have posted by today.
+  // Labor posts on Friday payrolls (counted through yesterday: the sync runs mornings),
+  // except ICHRA Administration (6065), a once-a-month charge. Variable opex other than the
+  // sales-driven processing fees (62xx) posts as monthly bills with no known date, so it is
+  // judged against the whole month's budget (it can be over, never "behind"). COGS and
+  // processing fees accrue with service nights.
+  function paceFactorFor(category: 'cogs' | 'labor' | 'opex', num: string | null, year: number, month: number): number {
+    if (category === 'labor') {
+      if (num === '6065') return asOfDay >= 2 ? 1 : 0
+      return payrollFractionThrough(year, month, asOfDay - 1)
+    }
+    if (category === 'opex' && !(num ?? '').startsWith('62')) return 1
+    return monthOperatingDayFraction(year, month, asOfDay)
   }
   function accountExpectedForPeriod(category: 'cogs' | 'labor' | 'opex', year: number, fromMonth: number, throughMonth: number, costBehavior?: 'fixed' | 'variable') {
     const map = new Map<string, number>()
@@ -172,7 +188,9 @@ export default defineEventHandler((event) => {
         const end = isCurrentMonth ? asOfDate : `${year}-${String(m).padStart(2, '0')}-${String(dim).padStart(2, '0')}`
         add(accountTotalsForRange(category, start, end, costBehavior))
       } else {
-        add(accountBudgetForMonth(category, year, m, costBehavior), isCurrentMonth ? monthOperatingDayFraction(year, m, asOfDay) : 1)
+        if (!isCurrentMonth) { add(accountBudgetForMonth(category, year, m, costBehavior)); continue }
+        // Current month: each account is judged by how it really posts (see paceFactorFor).
+        for (const r of accountBudgetForMonth(category, year, m, costBehavior)) add([r], paceFactorFor(category, r.num ?? null, year, m))
       }
     }
     return map
@@ -214,7 +232,7 @@ export default defineEventHandler((event) => {
       } else {
         const rows = budgetSubcategoryTotalsForMonth(category, year, m, costBehavior)
         if (isCurrentMonth) {
-          const fraction = monthOperatingDayFraction(year, m, asOfDay)
+          const fraction = category === 'labor' ? payrollFractionThrough(year, m, asOfDay - 1) : monthOperatingDayFraction(year, m, asOfDay)
           mergeAdd(map, rows.map(r => ({ label: r.label, total: r.total * fraction })))
         } else {
           mergeAdd(map, rows)

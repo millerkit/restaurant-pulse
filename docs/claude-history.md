@@ -6845,3 +6845,8 @@ Kit asked to make the Summary "more attractive, concise, and readable", dropping
 - `app/pages/index.vue`: weeks in the main column, other sections in a 340px side column at ≥ 1100px; section titles are small
   caps; strip legend lists only the marks shown; footnote shortened. Tile marks pair color with ▲/▼/✓/⚠ (design rule).
 - Verified locally at 1400px, 800px and mobile with `?asOf=2026-07-31` and `2026-11-06`; typecheck 282 errors before and after.
+
+
+## 2026-12-05 — Budget Check pace: payroll and monthly bills
+
+Dec 2026 showed Labor "$5.4K over pace" and several accounts "over" after one of four Friday payrolls: the page prorated by open nights (5/27 = 18.5%) while one payroll is 25%. GM and Executive Chef were exactly 1/4 of budget. Fix: labor expected = budget × Fridays through yesterday ÷ Fridays in month (client `expectedAmountFor`, server subcategory and account totals); 6065 ICHRA Administration expected in full from the 2nd; variable opex outside 62xx compared with the full month's budget. Year view untouched. Also found: Nov 27 Beverage Director salary ($1,480.77) was coded to 6066 ICHRA and reclassed Dec 4 (bookkeeping, nets out); real budget gaps were Dues & Subscriptions 6945 (~$350/mo, unbudgeted), Equipment Rental 6773 (budget $350 vs Nov actual $958), Decor 6807, and Events Manager's first check ($2,076.93 = 2 weeks of $54K, budget assumes $60K/yr).

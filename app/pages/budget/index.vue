@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
+import { payrollFractionThrough } from '#shared/utils/labor-model'
 import { CATEGORY_DIRECTION, CATEGORY_LABEL, MONTH_NAMES, YEAR, type Category, categoryTotals, currentAsOfDay, currentAsOfMonth, daysInMonth, hybridYearExpectedToDate, hybridYearTotals, monthCategoryBudget, monthExpectedOpex, netIncome, paceStatus, useActualsYear, useBudgetYear } from '~/composables/useBudgetData'
 
 useHead({ title: `${site.restaurantName} — Budget Check` })
@@ -109,6 +110,9 @@ const yearExpectedToDate = computed(() => hybridYearExpectedToDate(getMonthCateg
 function expectedAmountFor(cat: 'revenue' | 'cogs' | 'labor' | 'opex', budget: number) {
   if (selectedPeriod.value === 'year') return yearExpectedToDate.value[cat]
   if (cat === 'opex') return monthExpectedOpex(monthlyData.value[asOfMonth - 1], asOfDay, daysInMonth(YEAR, asOfMonth))
+  // Labor is a lump on each Friday payroll, so judge it by paychecks landed (through
+  // yesterday: the sync runs mornings), not by calendar days.
+  if (cat === 'labor') return budget * payrollFractionThrough(YEAR, asOfMonth, asOfDay - 1)
   return budget * periodDayFraction.value
 }
 function actualsTotalsFor(monthNumbers: number[]) {

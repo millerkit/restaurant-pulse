@@ -27,6 +27,16 @@ export function countFridays(start: Date, end: Date): number {
 export function fridaysInMonth(year: number, month: number): number {
   return countFridays(new Date(year, month - 1, 1), new Date(year, month, 0))
 }
+// Share of a month's Friday payrolls that have landed by the end of `throughDay` (1-based).
+// The Budget Check pace uses this for labor: payroll is a lump on each Friday, so a
+// calendar-day or operating-day fraction judges the month by timing, not by spending.
+export function payrollFractionThrough(year: number, month: number, throughDay: number): number {
+  const total = fridaysInMonth(year, month)
+  if (total === 0) return 0
+  const day = Math.max(0, Math.min(throughDay, new Date(year, month, 0).getDate()))
+  if (day < 1) return 0
+  return countFridays(new Date(year, month - 1, 1), new Date(year, month - 1, day)) / total
+}
 
 export type PayType = 'hourly' | 'salary' | 'overtime' | 'flat' | 'tax'
 export type RoleClass = 'direct' | 'supervision' | 'overhead' | 'growth'
