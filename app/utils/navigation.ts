@@ -34,6 +34,7 @@ export const NAV_SECTIONS: NavSection[] = [
     pages: [
       { label: 'Summary', to: '/', path: '/' },
       { label: 'This Week', to: '/this-week', path: '/this-week', onlyFor: ['owner', 'gm'] },
+      { label: 'Budget Check', to: '/budget', path: '/budget' },
       { label: 'This Week', to: '/kitchen-week', path: '/kitchen-week', onlyFor: ['kitchen', 'floor'] }
     ]
   },
@@ -73,7 +74,6 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: 'planning',
     pages: [
       { label: 'Budget', to: '/budget/edit', path: '/budget/edit' },
-      { label: 'Budget Check', to: '/budget', path: '/budget' },
       { label: 'Sales Plan', to: '/budget/revenue', path: '/budget/revenue' },
       { label: 'Staffing Plan', to: '/budget/labor', path: '/budget/labor' },
       { label: 'Capacity', to: '/capacity?tab=edit', path: '/capacity', tab: 'edit' },
