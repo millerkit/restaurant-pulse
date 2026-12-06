@@ -6855,3 +6855,7 @@ Dec 2026 showed Labor "$5.4K over pace" and several accounts "over" after one of
 ## 2026-12-06 — Covers & Spend: average covers by night
 
 Kit asked for average covers by weekday. Added `byWeekday` to `server/api/capacity/area-trends.get.ts` (Tue–Sun, whole-restaurant `daily_toast_metrics.covers` on the same `openDates` as the area trend: complete 12 weeks, ≥ 15 covers, dated buyout/event/off-site/closed nights left out; plus last-4-weeks average) and an "Average Covers By Night" table under the weekly trend in `app/pages/capacity/index.vue` (avg, nights, last 4 weeks, ▲/▼/► vs. avg at ±5%). Local data (through Nov 4): Tue 69, Wed 78, Thu 77, Fri 106, Sat 110, Sun 73. An earlier ad-hoc query that kept event/buyout nights read higher on Wed/Thu/Fri/Sun. API checked locally; page not viewed in a browser (local Basic Auth sign-in was not available to the agent). Committed 0c0a30b and deployed.
+
+## 2026-12-06 — Reservation Upload: suggested export range is 2 weeks back
+
+The upload page suggested visit dates 8 weeks back to 8 weeks ahead. Since an upload replaces only the visit dates inside its own file's range (`opentable-import.mjs`), older stored rows stay, and the booking pace's 6 same-weekday nights / 60-night fit read stored history, not the export. Kit exports every 2–3 days, so `EXPORT_WEEKS_BACK` in `app/pages/reservations.vue` is now 2 (enough to catch late cancellations and no-shows); ahead stays 8. Every status including canceled must still be exported, or the replaced range loses its cancellations. Not yet committed or deployed.

@@ -67,7 +67,9 @@ async function onFile(e: Event) {
 // same-weekday nights and fits on the last 60, so go 8 weeks back; 8 weeks ahead
 // so a late cancellation on a night further out still refreshes. Set after mount
 // (the browser's own date) to avoid a server/client mismatch.
-const EXPORT_WEEKS_BACK = 8
+// An upload replaces only the visit dates inside its own range, so older rows stay stored. Two weeks back is
+// enough to pick up late cancellations/no-shows on recent visits (exported every few days).
+const EXPORT_WEEKS_BACK = 2
 const EXPORT_WEEKS_AHEAD = 8
 const exportRange = ref<{ from: string, to: string } | null>(null)
 onMounted(() => {
