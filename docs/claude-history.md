@@ -6870,3 +6870,19 @@ Effect: the automatic labor forecast reprices January 2027 onward on its next re
 ## 2026-12-06 — Budget changes from the unpaid-bills review (production data only)
 
 Kit shared QBO's unpaid bills. Applied to production `budget_targets` with Kit's approval (backup taken, then deleted once the values read back): 6303 Marketing – PR Jan 2027 $4,000 → $12,000 (both open Image Unlimited invoices are held until January, plus January's own); 7920 Rent – Mass Ave Dec 2026 $2,950 → $3,450 (a $500 fee to the landlord for negotiating with a buyer/tenant for the old location; the accountant may net it against the gain on sale); 6773 Equipment Rental Dec 2026 $350 → $650 (Pure Water Partners). Left alone: food & drink cost (drinks about $11.3K against $11.2K, with wine over and liquor under; food can't be judged from bills because most food is paid by card or on delivery). The $15K Commonwealth of Massachusetts bill is meals tax (balance sheet). Mise Inc is a wine vendor. Justin Kelly Contracting ($40K) is leasehold improvements.
+
+## 2026-12-06 — Home › Summary: panels to tell current from past
+
+Kit asked for shading to separate this week from last week, and this month from last month, and for the page to be
+more eye-catching. `app/pages/index.vue` only (no server change):
+- This week and "<Month> so far" are `.week-panel.current`: a blue gradient wash over the surface, accent border and
+  heading, card shadow, an "In progress" pill with a pulsing dot (still under reduced motion). Last week and
+  "<Month> results" are `.week-panel.past`: warm `--surface-alt` background, "Complete" / "Closed" pill. The pills
+  carry the difference in words, not the tint alone.
+- Stat tiles: 4px tone bar on the left (`--good` / `--warning`, which is blue in this palette), bigger values; the
+  ✓ ▲ ▼ ⚠ mark in the note is unchanged. An odd last tile in a side card spans the row.
+- Night strip: tiles tinted by outcome (good/warning wash on the surface) next to their marks; "Tonight" gets an
+  accent outline; "To come" stays dashed.
+- Looking ahead and Cash are plain white cards; the hairline dividers between sections are gone.
+Verified locally only by a server render (200, new classes present); the auto-mode check blocked reading the local
+Basic Auth credentials for the browser pane, so the visual check was left to Kit.

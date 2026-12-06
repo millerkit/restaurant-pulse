@@ -130,9 +130,13 @@ async function saveNote() {
             <p v-if="!data.weeks.length" class="headline">There isn’t enough synced data yet to summarize a week.</p>
 
             <!-- This week so far, then last week: headline, key numbers, night strip, anything else worth saying -->
-            <section v-for="(w, wi) in data.weeks" :key="w.key" :class="['block', { first: wi === 0 }]">
+            <section v-for="(w, wi) in data.weeks" :key="w.key" :class="['block', 'week-panel', w.key === 'thisweek' ? 'current' : 'past', { first: wi === 0 }]">
               <div class="block-head">
-                <h2>{{ w.title }}</h2>
+                <div class="week-title">
+                  <h2>{{ w.title }}</h2>
+                  <span v-if="w.key === 'thisweek'" class="week-pill live"><span class="live-dot" aria-hidden="true" />In progress</span>
+                  <span v-else class="week-pill">Complete</span>
+                </div>
                 <NuxtLink v-if="w.link" :to="w.link.to" class="more">{{ w.link.label }} →</NuxtLink>
               </div>
               <p :class="['headline', { lead: wi === 0 }]">{{ w.headline }}</p>
@@ -149,7 +153,7 @@ async function saveNote() {
               </div>
 
               <div class="nights" role="list" :aria-label="`${w.title}: ${stripKey(w)}`">
-                <div v-for="n in w.nights.items" :key="n.date" :class="['night', { upcoming: n.status === 'upcoming' }]" role="listitem" :title="n.detail" :aria-label="n.detail">
+                <div v-for="n in w.nights.items" :key="n.date" :class="['night', `is-${NIGHT_MARK[n.status].cls}`, { upcoming: n.status === 'upcoming', tonight: n.status === 'upcoming' && n.value === 'Tonight' }]" role="listitem" :title="n.detail" :aria-label="n.detail">
                   <span class="night-day">{{ n.short }}</span>
                   <span :class="['night-value', NIGHT_MARK[n.status].cls]"><span v-if="NIGHT_MARK[n.status].icon" aria-hidden="true">{{ `${NIGHT_MARK[n.status].icon}\u00a0` }}</span>{{ n.value }}</span>
                   <span v-if="n.sub" class="night-sub">{{ n.sub }}</span>
@@ -168,9 +172,13 @@ async function saveNote() {
           </div>
 
           <div v-if="data.sections.length" class="side-col">
-            <section v-for="s in data.sections" :key="s.key" class="block side">
+            <section v-for="s in data.sections" :key="s.key" :class="['block', 'side', `side-${s.key}`, { 'week-panel current': s.key === 'month', 'week-panel past': s.key === 'lastmonth' }]">
               <div class="block-head">
-                <h2>{{ s.title }}</h2>
+                <div class="week-title">
+                  <h2>{{ s.title }}</h2>
+                  <span v-if="s.key === 'month'" class="week-pill live"><span class="live-dot" aria-hidden="true" />In progress</span>
+                  <span v-else-if="s.key === 'lastmonth'" class="week-pill">Closed</span>
+                </div>
                 <NuxtLink v-if="s.link" :to="s.link.to" class="more">{{ s.link.label }} →</NuxtLink>
               </div>
 
@@ -231,48 +239,95 @@ async function saveNote() {
 .btn:disabled { opacity: 0.6; cursor: default; }
 
 /* Weeks on the left; this month, last month, cash and what's ahead beside them on wide screens. */
-.columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 48px; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 32px; align-items: start; }
 @media (min-width: 1100px) {
   .columns { grid-template-columns: minmax(0, 1fr) 340px; }
-  .side-col .block.side:first-child .block-head { border-top: none; padding-top: 4px; }
 }
 
 .block { margin: 22px 0 0; }
 .block.first { margin-top: 8px; }
-.block.first .block-head { border-top: none; padding-top: 4px; }
-.block-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-top: 1px solid var(--hair); padding-top: 14px; margin-bottom: 8px; }
+.block-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
 .block-head h2 { font-size: 13px; font-weight: 700; margin: 0; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em; }
 .more { font-size: 12.5px; font-weight: 600; color: var(--accent-text); text-decoration: none; white-space: nowrap; }
-.headline { font-size: 17px; line-height: 1.4; font-weight: 600; color: var(--ink); margin: 0 0 14px; text-wrap: pretty; }
-.headline.lead { font-size: 20px; }
+.more:hover { text-decoration: underline; }
+.headline { font-size: 17px; line-height: 1.4; font-weight: 600; color: var(--ink); margin: 0 0 16px; text-wrap: pretty; }
+.headline.lead { font-size: 21px; letter-spacing: -0.01em; }
+
+/* The two weeks are panels: this week is the live one (a blue wash, "In progress"), last week sits quieter
+   on the warm grey (a "Complete" tag). The words carry the difference too, never the tint alone. */
+.week-panel { border-radius: 20px; padding: 18px 20px 16px; border: 1px solid var(--hair); }
+.week-panel.current {
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--accent) 13%, transparent) 0%, color-mix(in srgb, var(--accent) 4%, transparent) 55%, transparent 100%),
+    var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--hair));
+  box-shadow: var(--card-shadow);
+}
+.week-panel.past { background: var(--surface-alt); }
+.week-panel.past .headline { font-size: 17px; }
+.week-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.week-panel.current .week-title h2 { color: var(--accent-text); }
+.week-pill {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+  padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink-2);
+}
+.week-pill.live { background: var(--accent); color: white; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: white; animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
 
 /* Key numbers */
-.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .stat {
+  position: relative; overflow: hidden;
   background: var(--surface); border: 1px solid var(--hair); border-radius: 14px;
-  padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  padding: 12px 14px 11px 16px; display: flex; flex-direction: column; gap: 3px; min-width: 0;
+  box-shadow: 0 1px 2px rgba(11,11,11,0.04);
 }
+/* A tone bar down the tile's left edge; the ✓ ▲ ▼ ⚠ mark in the note says the same thing in words. */
+.stat::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--hair); }
+.stat.good::before { background: var(--good); }
+.stat.concern::before { background: var(--warning); }
 .stat-label { font-size: 12px; font-weight: 600; color: var(--ink-3); }
-.stat-value { font-size: 22px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.stat-value { font-size: 26px; font-weight: 750; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.15; letter-spacing: -0.01em; }
 .stat-note { font-size: 12.5px; color: var(--ink-2); line-height: 1.35; }
 .stat-mark { font-weight: 700; margin-right: 4px; }
 .stat.good .stat-mark { color: var(--good-text); }
 .stat.concern .stat-mark { color: var(--warning-text); }
-.stat.concern { border-color: color-mix(in srgb, var(--warning-text) 35%, var(--hair)); }
 
-/* Night strip */
+/* Night strip: each night tinted by how it went, always with its ▲ ▼ ✓ mark. */
 .nights { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-.night { background: var(--surface-alt); border-radius: 10px; padding: 7px 4px; text-align: center; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.night-day { font-size: 11px; font-weight: 700; color: var(--ink-3); letter-spacing: 0.02em; }
-.night-value { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.night {
+  background: var(--surface); border: 1px solid transparent; border-radius: 12px; padding: 8px 4px;
+  text-align: center; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+}
+.night.is-good { background: color-mix(in srgb, var(--good) 11%, var(--surface)); }
+.night.is-warning { background: color-mix(in srgb, var(--warning) 11%, var(--surface)); }
+.night-day { font-size: 11px; font-weight: 700; color: var(--ink-3); letter-spacing: 0.04em; text-transform: uppercase; }
+.night-value { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .night-value.good { color: var(--good-text); }
 .night-value.warning { color: var(--warning-text); }
 .night-value.event, .night-value.neutral { color: var(--ink-2); }
 .night-sub { font-size: 11px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.night.upcoming { background: transparent; border: 1px dashed var(--hair); }
+.night.upcoming { background: transparent; border: 1px dashed color-mix(in srgb, var(--ink) 18%, transparent); }
 .night-value.upcoming { color: var(--ink-3); font-weight: 600; }
-.strip-note { font-size: 11.5px; color: var(--ink-3); margin-top: 6px; }
+.night.tonight { border: 1.5px solid var(--accent); background: var(--surface); }
+.night.tonight .night-day, .night.tonight .night-value { color: var(--accent-text); }
+.strip-note { font-size: 11.5px; color: var(--ink-3); margin-top: 8px; }
 
+/* Side column: each section its own card. */
+.block.side { border: 1px solid var(--hair); border-radius: 18px; padding: 14px 16px 16px; }
+.block.side:not(.week-panel) { background: var(--surface); box-shadow: var(--card-shadow); }
+.block.side:first-child { margin-top: 8px; }
+.block.side .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.block.side .stat { background: var(--page); box-shadow: none; }
+.block.side.week-panel { padding: 14px 16px 16px; border-radius: 18px; }
+.block.side.week-panel .stat { background: var(--surface); box-shadow: 0 1px 2px rgba(11,11,11,0.04); }
+.block.side.past { box-shadow: none; }
+/* An odd last tile (e.g. last month's labor) spans the row instead of leaving a hole. */
+.block.side .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.block.side .stat-value { font-size: 22px; }
+.block.side .stats:last-child { margin-bottom: 0; }
 .items { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .stats + .items { margin-top: 0; }
 .item { display: grid; grid-template-columns: 18px 1fr; gap: 6px; font-size: 15px; line-height: 1.5; color: var(--ink); }
@@ -288,6 +343,8 @@ async function saveNote() {
   .nights { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .headline.lead { font-size: 18px; }
+  .week-panel { padding: 14px 14px 12px; border-radius: 16px; }
+  .stat-value { font-size: 22px; }
   .item { font-size: 14.5px; }
 }
 </style>
