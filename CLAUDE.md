@@ -33,7 +33,10 @@ Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends
   history at the move (`NEW_LOCATION_START`, `LOCATION_MOVE_PERIODS`).
 - **Closed Mondays** (Mass Ave was also closed Sundays). Service nights are Tue–Sun. Time zone
   America/New_York.
-- **Payroll posts every Friday**, so 5-Friday months carry ~25% more labor. 2027 has 53 Fridays.
+- **Payroll posts every Friday**, so 5-paycheck months carry ~25% more labor. A Friday bank holiday (Jan 1, Jun 19,
+  Jul 4, Nov 11, Dec 25) moves that paycheck and its JE to the Thursday before (`paydayForFriday`,
+  `shared/utils/labor-model.ts`): Jan 1, 2027's is paid Dec 31, 2026, so 2026 has 53 paychecks and 2027 has 52.
+  Kit dates payroll JEs on payday (Toast Payroll withdraws the Wednesday before).
 - **Owner pay**: Executive Chef and Business Manager accounts are `is_owner_compensation` (Settings ›
   Staff & Pay Rules); the GM is a hired market-rate role (not owner pay).
 - **Areas** (`capacity_areas`): Dining Room, Bar, Salon, Chef's Counter (6 seats × 2 turns, max 12; $190

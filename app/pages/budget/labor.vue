@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
 import type { Category } from '~/composables/useBudgetData'
-import { BUDGET_YEARS, MONTH_NAMES, countFridays, currentAsOfDay, currentAsOfMonth, fridaysInMonth, hybridYearTotals, monthCategoryBudget, useActualsYear, useBudgetYear, useBudgetYearSelection } from '~/composables/useBudgetData'
+import { BUDGET_YEARS, MONTH_NAMES, countPaydays, currentAsOfDay, currentAsOfMonth, paydaysInMonth, hybridYearTotals, monthCategoryBudget, useActualsYear, useBudgetYear, useBudgetYearSelection } from '~/composables/useBudgetData'
 import { SEASONALITY_CAP_PCT, createLaborModel } from '~/utils/laborModel'
 import type { GroupKey, LaborAccount as ModelAccount, LaborSlot as Slot, LaborTaxRates as TaxRates, PayType, RoleClass } from '~/utils/laborModel'
 
@@ -567,14 +567,14 @@ function actualReference(accountId: number): { hasActual: boolean, amount: numbe
 // count rather than elapsed calendar days since payroll posts as a weekly lump, not
 // smoothly across the month.
 const monthExpectedToDateFraction = computed(() => {
-  const totalFridays = fridaysInMonth(YEAR, asOfMonth)
+  const totalFridays = paydaysInMonth(YEAR, asOfMonth)
   if (totalFridays === 0) return 1
   const monthStart = new Date(YEAR, asOfMonth - 1, 1)
   // Through yesterday, not today: the nightly sync only reaches yesterday, so today's
   // payroll (e.g. a Friday lump) isn't in the actuals yet — counting it as "already
   // happened" would subtract a cycle from the projection that the actuals can't offset.
   const lastSynced = new Date(YEAR, asOfMonth - 1, asOfDay - 1)
-  return countFridays(monthStart, lastSynced) / totalFridays
+  return countPaydays(monthStart, lastSynced) / totalFridays
 })
 // Prorated "should be by now" figure for this role's full-month computed total — added
 // after the user flagged that comparing a month-to-date actual against a full-month
@@ -716,7 +716,7 @@ async function save() {
                   </select>
                 </td>
                 <td>
-                  <input v-if="primarySlot(acc).firstPaycheckDate || showPaycheckDateFor.has(acc.accountId)" type="date" class="date-input" v-model="primarySlot(acc).firstPaycheckDate" title="Leave blank if paid every payroll. Set for a new hire: only Fridays on/after this date are budgeted." />
+                  <input v-if="primarySlot(acc).firstPaycheckDate || showPaycheckDateFor.has(acc.accountId)" type="date" class="date-input" v-model="primarySlot(acc).firstPaycheckDate" title="Leave blank if paid every payroll. Set for a new hire: only paychecks on/after this date are budgeted." />
                   <button v-else type="button" class="add-person" title="Only needed for a new hire whose first paycheck hasn't happened yet" @click="showPaycheckDateFor.add(acc.accountId)">+ new hire</button>
                 </td>
                 <td class="num">
@@ -735,18 +735,19 @@ async function save() {
           </table>
       </div>
 
-      <!-- Payroll posts every Friday, so a month with five Fridays carries a fifth paycheck
-           of every salary and hourly role. This is the Friday adjustment the monthly budget
-           is built on — shown so a high month reads as calendar, not as a staffing change. -->
+      <!-- Payroll posts every Friday (the Thursday before when that Friday is a bank holiday), so
+           a month with five paydays carries a fifth paycheck of every salary and hourly role. This is
+           the payday adjustment the monthly budget is built on — shown so a high month reads as
+           calendar, not as a staffing change. -->
       <div class="drill-card payroll-calendar">
         <div class="payroll-calendar-head">
           <span class="chip accent">Payroll calendar {{ YEAR }}</span>
-          <span class="quiet-note">Each month's labor = weekly cost &times; its payroll Fridays, so five-Friday months run about 25% higher.</span>
+          <span class="quiet-note">Each month's labor = weekly cost &times; its paychecks (every Friday, or the Thursday before a Friday bank holiday), so five-paycheck months run about 25% higher.</span>
         </div>
         <div class="payroll-calendar-grid">
-          <div v-for="m in targetMonths" :key="m" :class="['payroll-month', { five: fridaysInMonth(YEAR, m) >= 5 }]">
+          <div v-for="m in targetMonths" :key="m" :class="['payroll-month', { five: paydaysInMonth(YEAR, m) >= 5 }]">
             <span class="pm-name">{{ MONTH_NAMES[m - 1] }}</span>
-            <span class="pm-fridays">{{ fridaysInMonth(YEAR, m) }} Fridays</span>
+            <span class="pm-fridays">{{ paydaysInMonth(YEAR, m) }} paychecks</span>
             <strong class="pm-total">{{ fmt(modeledLaborTotal(m)) }}</strong>
           </div>
         </div>
@@ -917,7 +918,7 @@ async function save() {
                         ✚ Toast match: {{ toastEmployees.find(e => e.guid === slotSuggestions[slot.id!])?.name }} — link
                       </button>
                     </div>
-                    <label v-if="slot.id === null || slot.firstPaycheckDate" class="start-date" title="Leave blank if paid every payroll. Set for a new hire: only Fridays on/after this date are budgeted.">first paycheck <input type="date" v-model="slot.firstPaycheckDate" /></label>
+                    <label v-if="slot.id === null || slot.firstPaycheckDate" class="start-date" title="Leave blank if paid every payroll. Set for a new hire: only paychecks on/after this date are budgeted.">first paycheck <input type="date" v-model="slot.firstPaycheckDate" /></label>
                   </td>
                   <td class="num">
                     <NumberStepper v-model="slot.hourlyRate" :step="RATE_STEP" :min="0" :decimals="2" width="72px" />
@@ -1061,7 +1062,7 @@ async function save() {
                 <span class="unit">/wk</span>
               </div>
               <div class="simple-hint">
-                added to the Social Security &amp; Medicare base only (&times; {{ fridaysInMonth(YEAR, asOfMonth) }} paychecks in {{ MONTH_NAMES[asOfMonth - 1] }}).
+                added to the Social Security &amp; Medicare base only (&times; {{ paydaysInMonth(YEAR, asOfMonth) }} paychecks in {{ MONTH_NAMES[asOfMonth - 1] }}).
                 <template v-if="impliedTipsPerPayroll !== null">Trailing {{ trailingWindowLabel }} actuals imply about {{ fmt(impliedTipsPerPayroll) }}.</template>
               </div>
             </div>

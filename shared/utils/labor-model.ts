@@ -7,7 +7,7 @@
 //
 // Payroll posts every Friday, so a person's monthly cost is weekly $ x the number of Fridays
 // in that month — months with five Fridays cost more than months with four. That is the only
-// calendar-dependent part (fridaysInMonth(year, month)); everything else is a function of the
+// calendar-dependent part (paydaysInMonth(year, month)); everything else is a function of the
 // saved rates/hours/salaries, the seasonal-demand scaling, and the tax rates.
 
 // Payroll runs every Friday (see CLAUDE.md's Labor tab section) — this is the shared
@@ -15,27 +15,56 @@
 // labor payroll-cycle projection and the Labor tab's weekly-$-to-monthly-$ conversion.
 // (Moved here from app/composables/useBudgetData.ts 2026-11-12 so the server's automatic
 // labor forecast prices months with the same code; useBudgetData re-exports them.)
-export function countFridays(start: Date, end: Date): number {
+//
+// Holiday paydays (2026-12-06, Kit): when a payroll Friday is a bank holiday, the paycheck
+// goes out (and its journal entry is dated) the Thursday before. Only Jan 1 can push a
+// paycheck into the previous month and year (Jan 1, 2027 → Dec 31, 2026); Jun 19, Jul 4,
+// Nov 11 and Dec 25 move a day within their month, which only shifts when it lands. The
+// Federal Reserve does not observe a Saturday holiday on the Friday before, so only these
+// fixed dates themselves count; Monday holidays never touch a Friday payday.
+const FRIDAY_BANK_HOLIDAYS = new Set(['01-01', '06-19', '07-04', '11-11', '12-25'])
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const dayKey = (d: Date) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate()
+
+export function isPayrollHoliday(d: Date): boolean {
+  return FRIDAY_BANK_HOLIDAYS.has(`${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`)
+}
+// The date a payroll Friday's paycheck actually lands: the Friday itself, or the Thursday
+// before when that Friday is a bank holiday.
+export function paydayForFriday(friday: Date): Date {
+  const p = new Date(friday.getFullYear(), friday.getMonth(), friday.getDate())
+  if (isPayrollHoliday(p)) p.setDate(p.getDate() - 1)
+  return p
+}
+// Paychecks landing in [start, end] (both inclusive, compared by local calendar day).
+// A Friday just after `end` counts when its holiday-moved payday falls inside the range.
+export function countPaydays(start: Date, end: Date): number {
+  const startKey = dayKey(start)
+  const endKey = dayKey(end)
   let count = 0
-  const d = new Date(start)
-  while (d <= end) {
-    if (d.getDay() === 5) count++ // Date#getDay(): 5 = Friday
+  const d = new Date(start.getFullYear(), start.getMonth(), start.getDate())
+  const last = new Date(end.getFullYear(), end.getMonth(), end.getDate() + 1)
+  while (d <= last) {
+    if (d.getDay() === 5) { // Date#getDay(): 5 = Friday
+      const k = dayKey(paydayForFriday(d))
+      if (k >= startKey && k <= endKey) count++
+    }
     d.setDate(d.getDate() + 1)
   }
   return count
 }
-export function fridaysInMonth(year: number, month: number): number {
-  return countFridays(new Date(year, month - 1, 1), new Date(year, month, 0))
+export function paydaysInMonth(year: number, month: number): number {
+  return countPaydays(new Date(year, month - 1, 1), new Date(year, month, 0))
 }
-// Share of a month's Friday payrolls that have landed by the end of `throughDay` (1-based).
-// The Budget Check pace uses this for labor: payroll is a lump on each Friday, so a
+// Share of a month's payrolls that have landed by the end of `throughDay` (1-based).
+// The Budget Check pace uses this for labor: payroll is a lump on each payday, so a
 // calendar-day or operating-day fraction judges the month by timing, not by spending.
 export function payrollFractionThrough(year: number, month: number, throughDay: number): number {
-  const total = fridaysInMonth(year, month)
+  const total = paydaysInMonth(year, month)
   if (total === 0) return 0
   const day = Math.max(0, Math.min(throughDay, new Date(year, month, 0).getDate()))
   if (day < 1) return 0
-  return countFridays(new Date(year, month - 1, 1), new Date(year, month - 1, day)) / total
+  return countPaydays(new Date(year, month - 1, 1), new Date(year, month - 1, day)) / total
 }
 
 export type PayType = 'hourly' | 'salary' | 'overtime' | 'flat' | 'tax'
@@ -100,7 +129,7 @@ export function createLaborModel(ctx: LaborModelContext) {
   // on/after their first paycheck date when one is set (a mid-month hire). Compared as local
   // y/m/d components, never through a UTC-parsed Date, to avoid timezone drift.
   function slotFridays(slot: LaborSlot, month: number): number {
-    const total = fridaysInMonth(year, month)
+    const total = paydaysInMonth(year, month)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(slot.firstPaycheckDate)) return total
     const [fy, fm, fd] = slot.firstPaycheckDate.split('-').map(Number)
     const monthStart = new Date(year, month - 1, 1)
@@ -108,7 +137,7 @@ export function createLaborModel(ctx: LaborModelContext) {
     const from = new Date(fy!, fm! - 1, fd!)
     if (from <= monthStart) return total
     if (from > monthEnd) return 0
-    return countFridays(from, monthEnd)
+    return countPaydays(from, monthEnd)
   }
   function slotMonthlyDollars(account: LaborAccount, slot: LaborSlot, month: number): number {
     return slotWeeklyDollars(account, slot, month) * slotFridays(slot, month)
@@ -147,7 +176,7 @@ export function createLaborModel(ctx: LaborModelContext) {
   // wages only. Tips are entered per weekly payroll, so the monthly figure scales by Fridays.
   function taxBaseFor(key: NonNullable<LaborAccount['taxKey']>, month: number): number {
     const wages = wageSubjectTotal(month)
-    return key === 'medicare' || key === 'social_security' ? wages + ctx.taxRates().taxableTipsPerPayroll * fridaysInMonth(year, month) : wages
+    return key === 'medicare' || key === 'social_security' ? wages + ctx.taxRates().taxableTipsPerPayroll * paydaysInMonth(year, month) : wages
   }
   function taxRateFor(key: NonNullable<LaborAccount['taxKey']>): number {
     const t = ctx.taxRates()
@@ -159,7 +188,7 @@ export function createLaborModel(ctx: LaborModelContext) {
     if (account.payType === 'tax') return account.taxKey ? taxRateFor(account.taxKey) * taxBaseFor(account.taxKey, month) : 0
     if (account.payType === 'hourly') return account.slots.reduce((sum, s) => sum + slotMonthlyDollars(account, s, month), 0)
     if (account.payType === 'salary') return account.slots.reduce((sum, s) => sum + slotSalaryMonthlyDollars(s, month), 0)
-    return accountWeeklyDollars(account, month) * fridaysInMonth(year, month)
+    return accountWeeklyDollars(account, month) * paydaysInMonth(year, month)
   }
 
   return {

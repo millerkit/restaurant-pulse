@@ -30,7 +30,7 @@
 // and variable opex% taken from category_benchmarks (the app's own standards), not recent actuals.
 // Only CORE dine-in revenue is modeled: events/catering/retail margin lowers the covers needed
 // further but isn't part of this per-cover framing.
-import { fridaysInMonth } from '#shared/utils/labor-model'
+import { paydaysInMonth } from '#shared/utils/labor-model'
 
 const RESTAURANT_TIME_ZONE = 'America/New_York'
 const WINDOW_DAYS = 56
@@ -99,8 +99,8 @@ export function computeBreakeven(db: Db, year: number, month: number, payrollMod
   // taxes at the year's paychecks ÷ 12, so a month is judged on a normal month's labor, not on paycheck
   // timing; ?payroll=month shows the month's real paychecks (what Budget and Cash & Loans use).
   // Benefits and flat monthly pay don't depend on paydays and are never restated.
-    const monthPaychecks = fridaysInMonth(year, month)
-  const averagePaychecks = Array.from({ length: 12 }, (_, i) => fridaysInMonth(year, i + 1)).reduce((s, n) => s + n, 0) / 12
+    const monthPaychecks = paydaysInMonth(year, month)
+  const averagePaychecks = Array.from({ length: 12 }, (_, i) => paydaysInMonth(year, i + 1)).reduce((s, n) => s + n, 0) / 12
   const payrollFactor = payrollMode === 'average' && monthPaychecks > 0 ? averagePaychecks / monthPaychecks : 1
   const laborWith = (f: number) => ({
     fixedLabor: (fixedWages * f + otherFlat) * (1 + taxRate) + benefits,

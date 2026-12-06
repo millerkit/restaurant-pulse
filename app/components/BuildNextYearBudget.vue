@@ -11,13 +11,14 @@
 //      the Food and Beverage revenue accounts exactly the way the Revenue tab's "Recompute
 //      Revenue from Capacity" does.
 //   3. Labor: the Labor tab's saved rates/hours/salaries run through the same payroll model
-//      (app/utils/laborModel.ts) for each month of {year}. Payroll posts on Fridays, so a month
-//      with five Fridays gets five paychecks of every role — 2027 has 53 Fridays, so five in Jan/Apr/Jul/Oct/Dec.
+//      (app/utils/laborModel.ts) for each month of {year}. Payroll posts on Fridays (the Thursday
+//      before a Friday bank holiday), so a month with five paydays gets five paychecks of every role.
+//      2027 has 53 Fridays but 52 paychecks: Jan 1, 2027's is paid Dec 31, 2026.
 // Nothing else is touched: COGS, variable opex, event/catering/retail revenue and buyouts for
 // the new year are left for the user. Nothing is written until Apply, and a Preview shows
 // exactly what would be.
 import type { BudgetAccount, MonthData } from '~/composables/useBudgetData'
-import { MONTH_NAMES, fridaysInMonth } from '~/composables/useBudgetData'
+import { MONTH_NAMES, paydaysInMonth } from '~/composables/useBudgetData'
 import { createLaborModel } from '~/utils/laborModel'
 import type { LaborAccount, LaborTaxRates } from '~/utils/laborModel'
 
@@ -136,7 +137,7 @@ async function buildPlan() {
       rows,
       sourceMonthLabel: `${dec} ${sourceYear.value}`,
       warnings,
-      fridays: months.map(m => fridaysInMonth(props.year, m)),
+      fridays: months.map(m => paydaysInMonth(props.year, m)),
       sutaRatePct: laborRes.taxRates ? laborRes.taxRates.sutaMaRate * 100 : null,
       usedLoanSchedule,
       overwriteCount
@@ -185,7 +186,7 @@ async function apply() {
   <div class="drill-card build-card">
     <div class="build-head">
       <span class="chip accent">Build {{ year }} budget</span>
-      <span class="quiet-note">Starts {{ year }} from existing numbers: fixed expenses from {{ MONTH_NAMES[11] }} {{ sourceYear }}'s budget, revenue from the Capacity planning page, and labor from the Staffing Plan (with its Friday paychecks). food & drink cost, variable expenses, events and retail are left for you.</span>
+      <span class="quiet-note">Starts {{ year }} from existing numbers: fixed expenses from {{ MONTH_NAMES[11] }} {{ sourceYear }}'s budget, revenue from the Capacity planning page, and labor from the Staffing Plan (with its weekly paychecks). food & drink cost, variable expenses, events and retail are left for you.</span>
     </div>
 
     <div class="build-actions">
@@ -214,7 +215,7 @@ async function apply() {
           </thead>
           <tbody>
             <tr class="fridays-row">
-              <th scope="row">Payroll Fridays</th>
+              <th scope="row">Paychecks</th>
               <td v-for="(f, i) in plan.fridays" :key="i" :class="{ five: f >= 5 }">{{ f }}</td>
               <td>{{ plan.fridays.reduce((s, f) => s + f, 0) }}</td>
             </tr>

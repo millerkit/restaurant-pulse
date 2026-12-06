@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
-import { CATEGORIES, CATEGORY_DIRECTION, CATEGORY_LABEL, MONTH_NAMES, type BudgetAccount, type Category, type MonthData, countFridays, currentAsOfDay, currentAsOfMonth, daysInMonth, hybridYearExpectedToDate, hybridYearTotals, hybridYearTotalsPastActual, isMonthClosed, isMonthCurrent, monthCategoryBudget, monthsElapsedInYear, netIncome, paceStatus, tintRowClass, tintRowStyle, useActualsYear, useBudgetYear, useBudgetYearSelection, varianceTint } from '~/composables/useBudgetData'
+import { CATEGORIES, CATEGORY_DIRECTION, CATEGORY_LABEL, MONTH_NAMES, type BudgetAccount, type Category, type MonthData, countPaydays, currentAsOfDay, currentAsOfMonth, daysInMonth, hybridYearExpectedToDate, hybridYearTotals, hybridYearTotalsPastActual, isMonthClosed, isMonthCurrent, monthCategoryBudget, monthsElapsedInYear, netIncome, paceStatus, tintRowClass, tintRowStyle, useActualsYear, useBudgetYear, useBudgetYearSelection, varianceTint } from '~/composables/useBudgetData'
 import { budgetFloor, coreRevenueShares, projectRevenueLeaf, type NightlyProjectionSummary } from '~/utils/revenueProjection'
 
 useHead({ title: `${site.restaurantName} — Budget` })
@@ -500,10 +500,10 @@ const laborPayrollBasis = computed<{ posted: number, total: number } | null>(() 
   if (!latest) return null
   const monthStart = new Date(YEAR, editMonth.value - 1, 1)
   const monthEnd = new Date(YEAR, editMonth.value, 0)
-  const total = countFridays(monthStart, monthEnd)
+  const total = countPaydays(monthStart, monthEnd)
   if (total === 0) return null
   const [ly, lm, ld] = latest.split('-').map(Number)
-  const posted = countFridays(monthStart, new Date(ly, lm - 1, ld))
+  const posted = countPaydays(monthStart, new Date(ly, lm - 1, ld))
   if (posted < 1) return null
   return { posted, total }
 })
@@ -618,10 +618,10 @@ const currentMonthLaborFraction = computed<number | null>(() => {
   if (!latest) return null
   const monthStart = new Date(YEAR, asOfMonth - 1, 1)
   const monthEnd = new Date(YEAR, asOfMonth, 0)
-  const total = countFridays(monthStart, monthEnd)
+  const total = countPaydays(monthStart, monthEnd)
   if (total === 0) return null
   const [ly, lm, ld] = latest.split('-').map(Number) as [number, number, number]
-  const posted = countFridays(monthStart, new Date(ly, lm - 1, ld))
+  const posted = countPaydays(monthStart, new Date(ly, lm - 1, ld))
   return posted < 1 ? null : posted / total
 })
 // Same per-account rules as computedAccountProjected (projectionRule), but for a leaf of the

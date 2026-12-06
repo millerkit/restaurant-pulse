@@ -18,26 +18,17 @@ import { ensureForecastsFresh, restaurantToday } from '../../utils/capacity-fore
 import { loadLaborAccounts, loadLaborTaxRates } from '../../utils/labor-accounts'
 import { AUTO_HOURS_WINDOW_WEEKS, computeAutoHours } from '../../utils/labor-hours'
 import { coversRatios } from '../../utils/labor-forecast'
+import { countPaydays } from '#shared/utils/labor-model'
 
-// Local-date Friday counter — server routes can't import app/composables (client-only
-// build context), so this is a small self-contained duplicate of the same definition as
-// countFridays in useBudgetData.ts, same "duplicate a small helper across a context
-// boundary" posture this codebase already uses elsewhere (see qbo-pl-parse.mjs,
-// backfill scripts). Dates are parsed from explicit y/m/d components, not a raw string,
-// to avoid UTC-parse timezone drift.
+// Paychecks between two posting dates (holiday paydays included), from the shared payroll
+// model. Dates are parsed from explicit y/m/d components, not a raw string, to avoid
+// UTC-parse timezone drift.
 function isoToLocalDate(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number)
   return new Date(y, m - 1, d)
 }
-function countFridaysBetween(startIso: string, endIso: string): number {
-  let count = 0
-  const d = isoToLocalDate(startIso)
-  const end = isoToLocalDate(endIso)
-  while (d <= end) {
-    if (d.getDay() === 5) count++
-    d.setDate(d.getDate() + 1)
-  }
-  return count
+function countPaydaysBetween(startIso: string, endIso: string): number {
+  return countPaydays(isoToLocalDate(startIso), isoToLocalDate(endIso))
 }
 
 // Trailing 3-month reference data for wage roles (hourly), overtime (BOH/FOH OT), flat
@@ -86,7 +77,7 @@ function trailingActualsByAccount(db: ReturnType<typeof useDb>, months: string[]
   `).all(...months) as { accountId: number, total: number, minDate: string, maxDate: string }[]
   const result: Record<number, { avgMonthlyDollars: number, weeklyAvg: number | null }> = {}
   for (const r of rows) {
-    const fridays = countFridaysBetween(r.minDate, r.maxDate)
+    const fridays = countPaydaysBetween(r.minDate, r.maxDate)
     result[r.accountId] = { avgMonthlyDollars: r.total / months.length, weeklyAvg: fridays > 0 ? r.total / fridays : null }
   }
   return result
@@ -159,7 +150,7 @@ function impliedTaxableTipsPerPayroll(db: ReturnType<typeof useDb>, months: stri
   const first = `${sorted[0]}-01`
   const [ly, lm] = sorted[sorted.length - 1].split('-').map(Number)
   const last = `${sorted[sorted.length - 1]}-${String(new Date(ly, lm, 0).getDate()).padStart(2, '0')}`
-  const fridays = countFridaysBetween(first, last)
+  const fridays = countPaydaysBetween(first, last)
   if (fridays === 0) return null
   return Math.max(0, (ss / 0.062 - wageSubject) / fridays)
 }
