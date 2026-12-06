@@ -63,7 +63,6 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: 'money',
     pages: [
       { label: 'Profit & Loss', to: '/pl', path: '/pl' },
-      { label: 'Budget Check', to: '/budget', path: '/budget' },
       { label: 'Cash & Loans', to: '/cashflow', path: '/cashflow' },
       { label: 'Forecast Accuracy', to: '/forecast-accuracy', path: '/forecast-accuracy' }
     ]
@@ -74,6 +73,7 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: 'planning',
     pages: [
       { label: 'Budget', to: '/budget/edit', path: '/budget/edit' },
+      { label: 'Budget Check', to: '/budget', path: '/budget' },
       { label: 'Sales Plan', to: '/budget/revenue', path: '/budget/revenue' },
       { label: 'Staffing Plan', to: '/budget/labor', path: '/budget/labor' },
       { label: 'Capacity', to: '/capacity?tab=edit', path: '/capacity', tab: 'edit' },
