@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
 import {
-  MONTH_ABBR, MONTH_FULL, formatSeasonValue, seasonHeadline, seasonTint,
+  MONTH_ABBR, MONTH_FULL, formatSeasonDiff, formatSeasonValue, seasonHeadline, seasonTint,
   type SeasonMetric, type SeasonPoint
 } from '~/utils/seasonalTrends'
 
@@ -79,7 +79,7 @@ const detail = computed(() => {
   const parts = years.value.map((y) => {
     const p = point(f.metric, y, f.month)
     if (!p) return null
-    return `${y}: ${formatSeasonValue(f.metric, p.value)}, ${Math.round(p.indexPct)}% of typical${p.inProgress ? ' (so far)' : ''}`
+    return `${y}: ${formatSeasonValue(f.metric, p.value)}, ${formatSeasonDiff(p.indexPct)} vs. typical${p.inProgress ? ' (so far)' : ''}`
   }).filter(Boolean)
   return { title: `${MONTH_FULL[f.month - 1]}, ${label.toLowerCase()}`, parts }
 })
@@ -109,8 +109,8 @@ const detail = computed(() => {
         <div class="legend">
           <span><span class="swatch bar-cur"></span>{{ historyData.currentYear }}</span>
           <span v-if="priorYear"><span class="swatch bar-prior"></span>{{ priorYear }}</span>
-          <span><span class="swatch up"></span>Above a typical month ▲</span>
-          <span><span class="swatch down"></span>Below ▼</span>
+          <span><span class="swatch up"></span>Above a typical month</span>
+          <span><span class="swatch down"></span>Below</span>
         </div>
 
         <div class="table-scroll" @mouseleave="focus = null">
@@ -120,7 +120,7 @@ const detail = computed(() => {
               <tr class="chart-row" aria-hidden="true">
                 <th class="row-label chart-label" scope="row">
                   Sales per night
-                  <span class="ref-tick" :style="{ bottom: refLinePx }">100</span>
+                  <span class="ref-tick" :style="{ bottom: refLinePx }">Typical</span>
                 </th>
                 <td
                   v-for="m in MONTHS" :key="m"
@@ -163,7 +163,7 @@ const detail = computed(() => {
                         seasonTint(point(metric.key, historyData.currentYear, m)!.indexPct).side,
                         { strong: seasonTint(point(metric.key, historyData.currentYear, m)!.indexPct).strong, 'so-far': point(metric.key, historyData.currentYear, m)!.inProgress }
                       ]"
-                    >{{ Math.round(point(metric.key, historyData.currentYear, m)!.indexPct) }}<span v-if="seasonTint(point(metric.key, historyData.currentYear, m)!.indexPct).side" class="mark">{{ seasonTint(point(metric.key, historyData.currentYear, m)!.indexPct).side === 'up' ? '▲' : '▼' }}</span></span>
+                    >{{ formatSeasonDiff(point(metric.key, historyData.currentYear, m)!.indexPct) }}</span>
                   </template>
                   <span v-else class="empty">–</span>
                 </td>
@@ -178,7 +178,7 @@ const detail = computed(() => {
           </template>
           <template v-else>Hover or tap a month for its actual numbers.</template>
         </p>
-        <p class="footnote">100 = a typical month at the same location (Cambridge St: its average so far until it has a full year); dashed line = the move.</p>
+        <p class="footnote">Each % is the difference from a typical month at the same location (Cambridge St: its average so far until it has a full year); dashed line = the move.</p>
       </section>
 
       <section v-else class="drill-card">
@@ -251,7 +251,6 @@ td { cursor: default; }
 .cell.down { background: var(--down); }
 .cell.down.strong { background: var(--down-strong); }
 .cell.so-far { outline: 1px dashed var(--ink-3); outline-offset: -1px; }
-.cell .mark { font-size: 10px; margin-left: 1px; }
 .empty { color: var(--ink-3); }
 td.focused .cell, td.focused .empty { box-shadow: 0 0 0 1.5px var(--ink-2); border-radius: 5px; }
 

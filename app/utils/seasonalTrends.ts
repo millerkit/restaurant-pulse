@@ -13,13 +13,19 @@ export const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June
 
 // Shading: under 5 points from typical is left plain (no tint, no ▲/▼). Two steps per side, so
 // the opposite arms stay apart for a red-green color-blind reader (checked with the dataviz
-// validator, 2026-12-07); every tinted cell also prints its number and ▲/▼.
+// validator, 2026-12-07); every cell also prints its signed difference (+15%, −12%).
 export const SEASON_MARK_MIN = 5
 export const SEASON_STRONG_MIN = 15
 export function seasonTint(indexPct: number): { side: 'up' | 'down' | null, strong: boolean } {
   const d = indexPct - 100
   if (Math.abs(d) < SEASON_MARK_MIN) return { side: null, strong: false }
   return { side: d > 0 ? 'up' : 'down', strong: Math.abs(d) >= SEASON_STRONG_MIN }
+}
+
+// A month as its difference from a typical month: "+15%", "−12%", "0%" (true minus sign).
+export function formatSeasonDiff(indexPct: number): string {
+  const d = Math.round(indexPct - 100)
+  return d > 0 ? `+${d}%` : d < 0 ? `\u2212${-d}%` : '0%'
 }
 
 export function formatSeasonValue(metric: SeasonMetric, value: number): string {

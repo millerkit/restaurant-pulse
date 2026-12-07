@@ -7079,3 +7079,8 @@ Same day, after seeing it live with production data, Kit: still a lot to process
 per measure for the current year (no year column; the year heads the label column). Last year stays in the chart's grey bars
 and in the hover detail. The headline still averages both years, so it now opens "Over the last two years, …" (its figures
 won't match the single-year cells exactly).
+
+Then Kit didn't understand the bare index (115 = 15% above a typical month; Cambridge St months measured against its own
+average so far, ~$8,200 a night vs. Mass Ave's ~$4,000). Cells now show the signed difference ("+15%", "−12%", "0%",
+`formatSeasonDiff`); the sign replaces ▲/▼ as the non-color cue, the chart's reference line is labeled "Typical", and the hover
+reads "$4,591 a night, +15% vs. typical".
