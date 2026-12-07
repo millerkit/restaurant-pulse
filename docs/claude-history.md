@@ -7045,3 +7045,32 @@ owner's Cash and loans section (loan reserve, loans due in 30 days, gift cards) 
 built. Fix: the handler's body is now `cashflowForYear(year)` (exported from `server/api/cashflow.get.ts`; the route itself
 still requires `?year`), and the Summary calls it with the current restaurant year. Verified locally: the owner's
 `/api/home-summary` returns the cash section; `/api/cashflow?year=2026` 200, without a year still 400. Typecheck unchanged (259).
+
+## 2026-12-07 — Seasonal Trends simplified to one card
+
+Kit: the page was a lot of charts. The three full-size bar charts (sales, covers, spend per cover; each 12 months × last
+year / this year as % of a typical month, each with a paragraph of notes) were replaced by one card
+(`app/pages/historical.vue`, helpers in `app/utils/seasonalTrends.ts`; `SeasonalityChart.vue` deleted, nothing else used it):
+- **Headline** (rules-based): the busiest and slowest three months by sales per night (average of the years shown, month in
+  progress left out, only months at least 5% off typical, needs 9+ months), then whether guest counts or spend per guest
+  drives the swings (spread over the year, 1.5× the other; nothing said when both spread under 10 points).
+- **A small sales-per-night bar row** inside the table's header, so each month's bars sit over its column (bars from zero,
+  this year accent blue, last year grey, the month in progress faded, dashed 100 line). Kept at Kit's choice after seeing
+  the table-only mockup.
+- **One table**: sales per night, guests per night, spend per guest × the two years. Each cell prints the % of a typical
+  month; under ±5 it is plain, ±5–15 a light wash with ▲/▼, ±15+ a stronger wash. Blue above, orange below (orange rather
+  than red so a slow January doesn't read as bad). Validated with the dataviz validator over the real surfaces: the middle
+  step's opposite arms are protan ΔE 7.5 light (warn band, legal with the printed number and ▲/▼) / 10.2 dark, the strong
+  step 12.0 / 15.0; a paler first step failed (3.6) and was dropped. Alternatives considered: green above fails for
+  red-green color blindness (deutan ΔE 2.3–4.0 vs. orange) and implies "on target"; violet passes better (9.6 light step)
+  and carries no other meaning in the app, but Kit kept blue (despite blue also meaning "keep an eye on it" elsewhere). The dashed column line marks the first Cambridge St month;
+  the month in progress gets a dashed outline.
+- **Hover or tap** any cell or chart column: one detail line gives that month's actual value per year (e.g. "87 guests a
+  night, 99% of typical (so far)"). For that, `buildSeries` in `server/utils/capacity-history.ts` now also returns `value`
+  (the month's real figure) and `inProgress`; the forecast math is untouched.
+- Notes cut to one footnote line. Method (regular nights only for covers, holidays/buyouts/events/private parties left out,
+  centered 12-month average, Cambridge St vs. its average so far, recent years double in the forecast's index) stays in
+  `capacity-history.ts`'s header comment and the 2026-11-17 entry above.
+
+Verified locally (light and dark, hover detail, empty cells; local QBO sales cover only May–Jul 2026, so the headline was
+checked with sample series: sensible sentences, and none when data is thin). Typecheck 254, none in the touched files.

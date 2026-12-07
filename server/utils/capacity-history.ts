@@ -4,8 +4,8 @@ import { CORE_REVENUE_ACCOUNT_NUMBERS, MIN_COVERS_FOR_OPEN_DAY } from './core-re
 
 type Db = Database.Database
 
-// Seasonality from real history: backs the Seasonal Trends page (revenue, covers and spend
-// charts) and the automatic capacity forecast (server/utils/capacity-forecast.ts), which
+// Seasonality from real history: backs the Seasonal Trends page (sales, covers and spend
+// by month) and the automatic capacity forecast (server/utils/capacity-forecast.ts), which
 // projects expected covers per night = the location's demand level × this month's covers index.
 // Moved here from server/api/capacity/history.get.ts 2026-11-11; rebuilt 2026-11-17 (see
 // docs/claude-history.md, "Seasonality rebuilt"). Covers come from Toast (daily_toast_metrics),
@@ -227,7 +227,10 @@ export function loadCapacityHistory(db: Db) {
   const priorYears = [...new Set([...stats.values()].map(s => s.year))].filter(y => y < asOfYear).sort((a, b) => a - b)
   const historicalYears = priorYears.length > 0 ? [priorYears[priorYears.length - 1]!] : []
   const chartYears = [...historicalYears, asOfYear]
-  type SeriesPoint = { year: number, month: number, indexPct: number, openDays: number, location: LocationKey, partial: boolean }
+  // `value` is the month's real figure (covers per regular night, spend per cover, or core dine-in
+  // revenue per open night) for the page's hover detail; `inProgress` marks the month still under way.
+  const asOfYm = asOfDate.slice(0, 7)
+  type SeriesPoint = { year: number, month: number, indexPct: number, value: number, openDays: number, location: LocationKey, partial: boolean, inProgress: boolean }
   function buildSeries(metric: Metric): SeriesPoint[] {
     const series: SeriesPoint[] = []
     for (const s of [...stats.values()].sort((a, b) => a.ym.localeCompare(b.ym))) {
@@ -240,7 +243,7 @@ export function loadCapacityHistory(db: Db) {
       const partial = ref == null
       if (ref == null) ref = locationAverage(s.loc, metric)
       if (ref == null || ref <= 0) continue
-      series.push({ year: s.year, month: s.month, indexPct: (value / ref) * 100, openDays: nightsUsed, location: s.loc, partial })
+      series.push({ year: s.year, month: s.month, indexPct: (value / ref) * 100, value, openDays: nightsUsed, location: s.loc, partial, inProgress: s.ym === asOfYm })
     }
     return series
   }
