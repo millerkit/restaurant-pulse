@@ -2,12 +2,13 @@
 // built separately for each role from only the facts that role may see (server/utils/home-summary.ts),
 // so nothing is hidden after the fact on the client.
 //
-// The owner's Cash and loans sentences reuse the Cash & Loans route's own payload: its handler is
-// called directly with this request's event (owner only), so the reserve projection is never
-// re-derived here and can't drift from what Cash & Loans shows.
+// The owner's Cash and loans sentences reuse the Cash & Loans route's own payload for this year
+// (cashflowForYear, owner only), so the reserve projection is never re-derived here and can't drift
+// from what Cash & Loans shows. (Until 2026-12-07 this called the route handler with this request's
+// event, which has no ?year, so it always failed and the section never showed.)
 import { buildHomeSummary, type CashInputs } from '../utils/home-summary'
 import { ensureForecastsFresh, restaurantToday } from '../utils/capacity-forecast'
-import cashflowHandler from './cashflow.get'
+import { cashflowForYear } from './cashflow.get'
 import type { Role } from '#shared/utils/access'
 
 type CashflowPayload = {
@@ -28,7 +29,7 @@ export default defineEventHandler(async (event) => {
   let cash: CashInputs | null = null
   if (role === 'owner') {
     try {
-      const cf = await (cashflowHandler as unknown as (e: typeof event) => Promise<CashflowPayload> | CashflowPayload)(event)
+      const cf = cashflowForYear(Number(today.slice(0, 4))) as CashflowPayload
       cash = {
         reserve: cf.reserve ?? null,
         upcomingPayments: cf.upcomingPayments ?? [],

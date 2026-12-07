@@ -323,7 +323,7 @@ pay is folded into labor for non-owners, never removed); since 2026-12-07 the So
 Director see the same sales facts as the GM (sales vs. goal, spend, month pace) but no profit or cost % vs. targets, only the last
 closed month's food cost % (5010+5220 over all food sales, vs. plan, else the month before). Profit and cost % only for a
 closed, fully synced month. Booking sentences only from a fresh OpenTable upload. Owner's reserve figures come from
-calling the Cash & Loans handler directly. Stale Toast/QBO data adds a "Data note" and drops the affected sentences.
+`cashflowForYear(year)` in `server/api/cashflow.get.ts` (the Cash & Loans payload; fixed 2026-12-07, see history). Stale Toast/QBO data adds a "Data note" and drops the affected sentences.
 This week is judged against the same nights' goals (sales) and each weekday's expected guests, not the past four weeks.
 **Sales first** (Kit, 2026-11-19): a week's headline leads with dine-in sales vs. goal. On or above goal, all is
 good: guest-count/spend/quiet-night concerns (`salesSide` facts) become a plain count or are dropped. Short of goal, the

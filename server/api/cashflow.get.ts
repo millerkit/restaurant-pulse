@@ -177,12 +177,16 @@ function minWeeklyRateToReachTarget(startBalance: number, startIso: string, endI
 }
 
 export default defineEventHandler((event) => {
-  const query = getQuery(event)
-  const year = Number(query.year)
+  const year = Number(getQuery(event).year)
   if (!Number.isInteger(year)) {
     throw createError({ statusCode: 400, statusMessage: 'year query param is required' })
   }
+  return cashflowForYear(year)
+})
 
+// The whole Cash & Loans payload for one year. Also called by Home › Summary (owner's Cash and loans
+// section) so its figures can't drift from this page's.
+export function cashflowForYear(year: number) {
   const db = useDb()
   ensureForecastsFresh(db, useRuntimeConfig().qbo?.syncTimeZone)
   const today = new Date().toISOString().slice(0, 10)
@@ -823,4 +827,4 @@ export default defineEventHandler((event) => {
     upcomingPayments: upcomingSorted.filter(r => r.payment_date <= next45End).map(toPayment),
     catchUpDayPayments: catchUpDayRows.map(toPayment)
   }
-})
+}

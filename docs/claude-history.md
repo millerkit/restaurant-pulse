@@ -7036,3 +7036,12 @@ nights), the same "folded in, never broken out" treatment the GM's Summary profi
 Verified locally with "Preview as" for each role: the three pages load for kitchen/floor/beverage, `/api/nightly-margin` is 403
 for them (200 for GM), FOH Hours still floor/GM only, and the beverage Summary (asOf 2026-07-22) leads with dine-in sales and
 shows no profit. Typecheck count unchanged (259).
+
+## 2026-12-07 — Summary's Cash and loans section was never showing
+
+Production logs showed "home-summary: cash & loans figures unavailable … year query param is required". The Summary called
+the Cash & Loans route handler with its own request event, which has no `?year`, so the handler threw every time and the
+owner's Cash and loans section (loan reserve, loans due in 30 days, gift cards) was silently dropped since the Summary was
+built. Fix: the handler's body is now `cashflowForYear(year)` (exported from `server/api/cashflow.get.ts`; the route itself
+still requires `?year`), and the Summary calls it with the current restaurant year. Verified locally: the owner's
+`/api/home-summary` returns the cash section; `/api/cashflow?year=2026` 200, without a year still 400. Typecheck unchanged (259).
