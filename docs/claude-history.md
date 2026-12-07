@@ -6949,3 +6949,14 @@ and backed up first (backups deleted after the read-back).
   Dec 4 run got that day's amount added to its Dec budget (+$23,798; ICHRA 6066, ICHRA admin 6065 and PTO 6063 left
   alone, being monthly). December labor budget now $133,560 in `budget_targets`. January 2027 already repriced to 4
   paychecks by the nightly labor forecast. The Dec `month_start` snapshot keeps the original 4-paycheck plan.
+
+## 2026-12-07 — Cash & Loans: notes trimmed
+
+Kit: too much text on Cash & Loans. Every caption and footnote cut to one plain line (per the "Notes stay short"
+design rule). Removed from the page (the method lives in the code and earlier history entries): the reserve-minimum
+breakdown under "Cash still needed", the breakeven formula, per-card outlook notes, the gift card source/redemption
+explanation and December estimate method, the DSCR scope paragraph (`debtScopeAssumption` is still returned by the API,
+no longer shown), the 7020-vs-schedule and SBA-share explanation under P&L vs. Cash, and the long reserve sustainability
+paragraph (now: next year's pace and buffer, where the balance lands, and the weekly amount needed or freed). The
+redundant "At budget, projected year-end Free Cash Flow" line now shows only when the outlook cards can't be built.
+The reserve label now reads QBO 1002 Loan Reserve (was 1005).

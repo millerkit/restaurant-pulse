@@ -81,7 +81,7 @@ function cancel() {
       <span class="note">
         <template v-if="props.bankSync">Bank register current through {{ day(props.bankSync.throughDate) }} (imported {{ stamp(props.bankSync.importedAt) }}).</template>
         <template v-else>Not imported yet.</template>
-        Export the 1002 Loan Reserve register from QuickBooks and upload it (.xls or .xlsx). It replaces what's recorded from Jul 13 on; transfers dated after the file's last day are kept.
+        Upload QuickBooks' 1002 Loan Reserve register (.xls or .xlsx).
       </span>
     </div>
     <label class="file-pick">

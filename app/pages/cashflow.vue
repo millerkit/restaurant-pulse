@@ -130,12 +130,8 @@ const outlook = computed(() => {
 })
 const OUTLOOK_TITLE: Record<string, string> = { budget: 'Budget', forecast: 'Latest forecast' }
 const OUTLOOK_KIND: Record<string, string> = {
-  budget: 'The plan: projected profit if the rest of the year hits budget',
-  forecast: "This month built night by night from recent weekday averages, your Special Nights (buyouts, events) and OpenTable bookings"
-}
-const OUTLOOK_NOTE: Record<string, string> = {
-  budget: "Real actuals for months already closed; this month's and every later month's budget (later months follow the live forecast).",
-  forecast: "Same as Budget, except this month's revenue comes from the detailed forecast (food & drink cost moves with it). OpenTable bookings adjust only the next few nights."
+  budget: 'If the rest of the year hits budget',
+  forecast: 'With this month forecast night by night'
 }
 const projectedFreeCashFlowForYear = computed<number | null>(() => {
   if (projectedNetIncomeForYear.value === null || !data.value) return null
@@ -287,7 +283,7 @@ async function submitPlan() {
     <header>
       <div>
         <h1>Cash &amp; Loans</h1>
-        <div class="sub">Are we covering total debt service — principal included, not just interest?</div>
+        <div class="sub">Are we covering the loans, principal included?</div>
       </div>
     </header>
 
@@ -349,14 +345,14 @@ async function submitPlan() {
               <span class="period">Cash still needed for the loans</span>
             </div>
             <div class="figure">{{ fmt(data.yearProjection.remainingLoanCashNeeded) }}</div>
-            <div class="caption">Going forward only, through Dec 31: the least the loan reserve still needs ({{ fmt(data.yearProjection.remainingTransfers) }}<template v-if="data.yearProjection.minimumDepositsBeforeCatchUp !== null">: {{ fmt(data.yearProjection.minimumDepositsBeforeCatchUp) }} to cover every payment through Dec 20<template v-if="data.yearProjection.minimumWeeklyTransfer !== null"> (about {{ fmt(data.yearProjection.minimumWeeklyTransfer) }}/week over the {{ data.yearProjection.weeksBeforeCatchUp }} Mondays before it)</template>, plus {{ fmt(data.yearProjection.yearEndBufferNeeded ?? 0) }} to start {{ YEAR + 1 }} with a safe buffer</template>) <template v-if="data.yearProjection.remainingSbaPrincipal > 0">plus SBA principal still paid directly ({{ fmt(data.yearProjection.remainingSbaPrincipal) }}, the Oct 12 payment). </template>This includes the SBA payments from Nov 12 on, which now run through the reserve. Falls as you transfer ahead of schedule. Your {{ fmt(data.yearProjection.weeklyTransferAmount) }}/week plan would move {{ fmt(data.yearProjection.plannedRemainingTransfers) }}. Cash already paid this year isn't counted. Interest is already inside Net Income.</div>
+            <div class="caption">From now to Dec 31, including a safe buffer for {{ YEAR + 1 }}. Your {{ fmt(data.yearProjection.weeklyTransferAmount) }}/week plan moves {{ fmt(data.yearProjection.plannedRemainingTransfers) }}.</div>
           </div>
           <div class="hero-card">
             <div class="hero-top">
               <span class="period">Profit needed to cover the loans</span>
             </div>
             <div class="figure">{{ fmt(data.yearProjection.breakevenNetIncome) }}</div>
-            <div class="caption">Net Income needed for full-year cash left after loans to hit $0: the full year's loan cash outside the P&amp;L ({{ fmt(data.yearProjection.loanCashNeeded) }}, already paid plus still to come), less the non-cash expenses already inside Net Income ({{ fmt(data.yearProjection.preOpeningNonCashAddBack + data.yearProjection.depreciation) }} of pre-opening reclass entries and depreciation).</div>
+            <div class="caption">Full-year Net Income at which cash left after loans is $0.</div>
           </div>
         </div>
         <div v-if="outlook" class="outlook">
@@ -376,7 +372,6 @@ async function submitPlan() {
               <div class="figure">{{ fmt(sc.netIncome) }}</div>
               <div class="caption">Net Income · {{ fmt(sc.totals.revenue) }} revenue<template v-if="sc.key !== 'budget'">
                 · {{ fmt(sc.netIncome - outlook.scenarios[0]!.netIncome) }} vs. budget</template></div>
-              <div class="caption">{{ OUTLOOK_NOTE[sc.key] }}</div>
               <div class="outlook-fcf">
                 <div class="outlook-fcf-row">
                   <span>Projected year-end cash left after loans</span>
@@ -406,8 +401,8 @@ async function submitPlan() {
             </div>
           </div>
           <div class="quiet-note small">
-            Closed months are real actuals. Labor, operating expenses and other income/expense stay at budget in both cards. Later months' budgets already follow the live forecast, so the only difference is this month.
-            <template v-if="!outlook.scenarios.some(s => s.key === 'forecast')">The latest-forecast card needs the current month's revenue projection, which isn't available yet.</template>
+            <template v-if="outlook.scenarios.some(s => s.key === 'forecast')">Closed months are actuals; the two cards differ only in this month's sales.</template>
+            <template v-else>The latest-forecast card appears once this month's sales projection is available.</template>
           </div>
         </div>
 
@@ -421,11 +416,11 @@ async function submitPlan() {
               </span>
             </div>
             <div class="figure">{{ fmt(projectedNetIncomeForYear) }}</div>
-            <div class="caption">Real actuals for already-elapsed, already-synced months; this month's and every future month's budget.</div>
+            <div class="caption">Actuals for closed months, budget for the rest.</div>
           </div>
         </div>
-        <div v-if="projectedFreeCashFlowForYear !== null" class="section-note">
-          At budget, projected year-end Free Cash Flow: <strong>{{ fmt(projectedFreeCashFlowForYear) }}</strong>
+        <div v-if="!outlook && projectedFreeCashFlowForYear !== null" class="section-note">
+          At budget, projected year-end cash left after loans: <strong>{{ fmt(projectedFreeCashFlowForYear) }}</strong>
         </div>
         <div class="gift-cards">
           <div class="section-label">Holiday Gift Cards</div>
@@ -436,7 +431,7 @@ async function submitPlan() {
               <div><span class="gift-label">Net cash added</span><strong :class="data.yearProjection.giftCards.net >= 0 ? 'pos' : 'neg'">{{ fmtSigned(data.yearProjection.giftCards.net) }}</strong></div>
               <div v-if="giftCardRunwayWeeks !== null"><span class="gift-label">Covers loan payments for</span><strong>{{ giftCardRunwayWeeks.toFixed(1) }} weeks</strong></div>
             </div>
-            <div class="section-note">{{ fmtShort(data.yearProjection.giftCards.startDate) }} – {{ fmtShort(data.yearProjection.giftCards.throughDate) }}, from QuickBooks account 2440 Gift Cards Outstanding, updated with each sync. Sold = cards bought; redeemed = cards spent (any card, including older ones), which shows up as revenue with no new cash, so net is the cash the gift cards actually added.</div>
+            <div class="section-note">{{ fmtShort(data.yearProjection.giftCards.startDate) }} – {{ fmtShort(data.yearProjection.giftCards.throughDate) }} · net = sold − redeemed, the cash gift cards actually added.</div>
             <div v-if="decEstimate" class="gift-estimate">
               <div class="gift-figures">
                 <div><span class="gift-label">December sales, estimate</span><strong>{{ fmt(decEstimate.estimatedSold) }}</strong></div>
@@ -445,15 +440,12 @@ async function submitPlan() {
                 <div><span class="gift-label">If December only matches last year</span><strong>{{ fmtSigned(decEstimate.lowRemainingNet) }}</strong></div>
               </div>
               <div class="section-note">
-                Estimate: last December's {{ fmt(decEstimate.lastDecemberSold) }}<template v-if="decEstimate.decemberBeforeSold !== null"> (the year before: {{ fmt(decEstimate.decemberBeforeSold) }})</template>
-                × {{ decEstimate.growth.toFixed(2) }}, how cards are selling {{ fmtShort(decEstimate.windowStart) }} – {{ fmtShort(decEstimate.windowEnd) }} ({{ fmt(decEstimate.soldThisYear) }}) against the same days last year ({{ fmt(decEstimate.soldLastYear) }})<template v-if="decEstimate.growthClamped">, capped</template>.
-                Redemptions are assumed to run at the same window's daily average, about {{ fmt(decEstimate.estimatedRedeemed) }} for the month.
-                "Still to come" is what December hasn't synced yet; real December sales move into the figures above as they post.
+                Last December's {{ fmt(decEstimate.lastDecemberSold) }} × {{ decEstimate.growth.toFixed(2) }} (this fall's sales vs. last fall), less expected redemptions.
               </div>
             </div>
           </template>
           <div v-else class="section-note">Not synced yet: gift card sales since Nov 1 come in with the next nightly sync (or Sync now).</div>
-          <div class="section-note">Gift card sales are cash in the bank but not revenue, so they never touch Net Income, the covenant or the profit figures above; "With gift card cash" in each card simply adds the net to cash left after loans, and in November and December "With December's expected gift cards" adds the estimate on top. It is a cushion for {{ YEAR }} and {{ YEAR + 1 }}: as the cards are redeemed (mostly {{ YEAR + 1 }}) the revenue arrives with no new cash, so it shrinks. Weeks of loan payments = net gift card cash ÷ the weekly loan-reserve funding rate.</div>
+          <div class="section-note">A cushion only: never counted in Net Income or the covenant, and it shrinks as cards are redeemed.</div>
         </div>
       </section>
 
@@ -477,7 +469,7 @@ async function submitPlan() {
               </span>
             </div>
             <div class="figure">{{ dscrScoped !== null ? fmtRatio(dscrScoped) : '—' }}</div>
-            <div class="caption">Operating profit before interest & depreciation (EBITDA) ÷ a year of principal + interest on the SBA, Chen, Savage, Schaefer, Gilreath, and Mis loans only.</div>
+            <div class="caption">EBITDA ÷ a year of payments on the SBA, Chen, Savage, Schaefer, Gilreath and Mis loans.</div>
           </div>
         </div>
         <div class="fcf-breakdown">
@@ -486,9 +478,6 @@ async function submitPlan() {
           <div class="fcf-row"><span>+ Depreciation (budgeted, full year)</span><span>{{ fmt(data.covenantScoped.fullYearProjectionInputs.budgetedDepreciationForYear) }}</span></div>
           <div class="fcf-row total"><span>= EBITDA (operating profit before interest &amp; depreciation)</span><span>{{ projectedEbitdaScoped !== null ? fmt(projectedEbitdaScoped) : '—' }}</span></div>
           <div class="fcf-row"><span>Annual debt service (principal + interest + catch-up)</span><span>{{ fmt(data.covenantScoped.annualDebtService.total) }}</span></div>
-        </div>
-        <div class="section-note">
-          {{ data.covenantScoped.debtScopeAssumption }}
         </div>
       </section>
 
@@ -533,7 +522,7 @@ async function submitPlan() {
           </table>
         </div>
         <div class="section-note">
-          Only loan interest ever shows up on the P&amp;L — principal, the one-time catch-up interest, and reserve transfers don't, since none of those are P&amp;L expenses. Acct 7020's own actual can also differ from the amortization schedule's interest figure shown here — it may include interest from debt outside these 10 loans (e.g. from before this move). Principal and catch-up interest above are totals across all 10 loans; the Bottom line only subtracts SBA's share directly — the other 9 loans' share is paid from the reserve account and already covered by the reserve transfers row.
+          Only interest is on the P&amp;L; principal, catch-up interest and reserve transfers are cash only.
         </div>
       </section>
 
@@ -596,11 +585,11 @@ async function submitPlan() {
       <section>
         <div class="section-head">
           <div class="section-label">Loan Reserve Savings Plan</div>
-          <div class="section-note">Real transfers only — import the bank register below to keep this matching the bank</div>
+          <div class="section-note">Real transfers only</div>
         </div>
         <div class="drill-card">
           <div class="runway-head">
-            <span class="name">Reserve (QBO: 1005 Loan Payment Reserve)</span>
+            <span class="name">Reserve (QBO 1002 Loan Reserve)</span>
             <span class="nums">{{ fmt(data.reserve.saved) }} saved of {{ fmt(data.reserve.target) }} target</span>
           </div>
           <div class="runway-track">
@@ -620,8 +609,7 @@ async function submitPlan() {
               </span>
             </div>
             <div class="section-note">
-              Simulated from real transfers + the current planned weekly amount, minus Jones &amp; Miller's catch-up and every monthly payment due from this account before then.
-              Projected: <strong>{{ fmt(data.reserve.projectedBalanceAtCatchUp) }}</strong> vs. the {{ fmt(data.reserve.target) }} needed.
+              <strong>{{ fmt(data.reserve.projectedBalanceAtCatchUp) }}</strong> vs. {{ fmt(data.reserve.target) }} needed, at the planned weekly amount.
               <template v-if="!data.reserve.onPaceForCatchUp && data.reserve.catchUpShortfall">
                 Short by <strong>{{ fmt(data.reserve.catchUpShortfall) }}</strong> at the current pace.
               </template>
@@ -636,39 +624,20 @@ async function submitPlan() {
               </span>
             </div>
             <div class="section-note">
-              Once the {{ fmtDate(data.reserve.catchUpDate!) }} catch-up clears, every reserve-funded loan is in ordinary
-              monthly-payment mode — {{ fmt(data.reserve.sustainability.totalDraws) }} scheduled to draw from this account
-              across {{ data.reserve.sustainability.sustainYear }}. Break-even is {{ fmt(data.reserve.sustainability.breakEvenWeeklyRate) }}/week;
-              a safer, rounder pace is <strong>{{ fmt(data.reserve.sustainability.recommendedWeeklyRate) }}/week</strong>,
-              which needs about {{ fmt(data.reserve.sustainability.bufferNeededForRecommendedRate) }} already banked by
-              Jan 1 to never dip negative.
-              <template v-if="data.reserve.sustainability.projectedYearEndBalance !== null">
-                <template v-if="(data.reserve.sustainability.lowestBalanceBeforeYearEnd ?? 0) < 0">
-                  At the current pace the account runs about <strong>{{ fmt(Math.abs(data.reserve.sustainability.lowestBalanceBeforeYearEnd!)) }} short</strong>
-                  at its lowest point before year end (right after the {{ fmtDate(data.reserve.catchUpDate!) }} payment, before the next deposit lands),
-                  even though it would end the year with {{ fmt(data.reserve.sustainability.projectedYearEndBalance) }}<template v-if="data.reserve.sustainability.surplusVsNeeded !== null && data.reserve.sustainability.surplusVsNeeded >= 0"> (more than the {{ fmt(data.reserve.sustainability.bufferNeededForRecommendedRate) }} {{ data.reserve.sustainability.sustainYear }} needs)</template>.
-                </template>
-                <template v-else>
-                  At the current pace, you're on track to carry <strong>{{ fmt(data.reserve.sustainability.projectedYearEndBalance) }}</strong>
-                  into {{ data.reserve.sustainability.sustainYear }}<template v-if="data.reserve.sustainability.surplusVsNeeded !== null && data.reserve.sustainability.surplusVsNeeded >= 0"> — {{ fmt(data.reserve.sustainability.surplusVsNeeded) }} more than that needs.</template><template v-else-if="data.reserve.sustainability.surplusVsNeeded !== null"> — {{ fmt(Math.abs(data.reserve.sustainability.surplusVsNeeded)) }} short of what that needs.</template>
-                </template>
+              {{ data.reserve.sustainability.sustainYear }} pace: <strong>{{ fmt(data.reserve.sustainability.recommendedWeeklyRate) }}/week</strong>,
+              with {{ fmt(data.reserve.sustainability.bufferNeededForRecommendedRate) }} banked by Jan 1.
+              <template v-if="data.reserve.sustainability.projectedYearEndBalance !== null && (data.reserve.sustainability.lowestBalanceBeforeYearEnd ?? 0) < 0">
+                At the current pace it dips <strong>{{ fmt(Math.abs(data.reserve.sustainability.lowestBalanceBeforeYearEnd!)) }}</strong> below zero after the {{ fmtShort(data.reserve.catchUpDate!) }} payment.
               </template>
-              <template v-if="data.reserve.sustainability.suggestedRemainderOfYearRate !== null && data.reserve.currentWeeklyAmount">
-                <template v-if="data.reserve.sustainability.operatingCashFreedPerWeek !== null && data.reserve.sustainability.operatingCashFreedPerWeek > 0">
-                  The current {{ fmt(data.reserve.currentWeeklyAmount) }}/week is overshooting what {{ data.reserve.sustainability.sustainYear }} needs —
-                  as little as <strong>{{ fmt(data.reserve.sustainability.suggestedRemainderOfYearRate) }}/week</strong> for the
-                  rest of {{ data.reserve.catchUpDate!.slice(0, 4) }} would still get there safely, freeing roughly
-                  <strong>{{ fmt(data.reserve.sustainability.operatingCashFreedTotal!) }}</strong> of operating cash between now and year end.
+              <template v-else-if="data.reserve.sustainability.projectedYearEndBalance !== null">
+                At the current pace it carries <strong>{{ fmt(data.reserve.sustainability.projectedYearEndBalance) }}</strong> into {{ data.reserve.sustainability.sustainYear }}.
+              </template>
+              <template v-if="data.reserve.sustainability.suggestedRemainderOfYearRate !== null && data.reserve.currentWeeklyAmount && data.reserve.sustainability.operatingCashFreedPerWeek !== null">
+                <template v-if="data.reserve.sustainability.operatingCashFreedPerWeek > 0">
+                  {{ fmt(data.reserve.sustainability.suggestedRemainderOfYearRate) }}/week for the rest of {{ YEAR }} would do, freeing {{ fmt(data.reserve.sustainability.operatingCashFreedTotal!) }}.
                 </template>
-                <template v-else-if="data.reserve.sustainability.operatingCashFreedPerWeek !== null && Math.round(data.reserve.currentWeeklyAmount) >= Math.round(data.reserve.sustainability.suggestedRemainderOfYearRate)">
-                  The current {{ fmt(data.reserve.currentWeeklyAmount) }}/week is enough — it's right at the
-                  <strong>{{ fmt(data.reserve.sustainability.suggestedRemainderOfYearRate) }}/week</strong> needed for the rest of
-                  {{ data.reserve.catchUpDate!.slice(0, 4) }} to be {{ data.reserve.sustainability.sustainYear }}-ready.
-                </template>
-                <template v-else-if="data.reserve.sustainability.operatingCashFreedPerWeek !== null">
-                  The current {{ fmt(data.reserve.currentWeeklyAmount) }}/week isn't enough to stay above zero all the way through — at least
-                  <strong>{{ fmt(data.reserve.sustainability.suggestedRemainderOfYearRate) }}/week</strong> for the rest of
-                  {{ data.reserve.catchUpDate!.slice(0, 4) }} is needed to be {{ data.reserve.sustainability.sustainYear }}-ready.
+                <template v-else-if="Math.round(data.reserve.currentWeeklyAmount) < Math.round(data.reserve.sustainability.suggestedRemainderOfYearRate)">
+                  Needs at least {{ fmt(data.reserve.sustainability.suggestedRemainderOfYearRate) }}/week for the rest of {{ YEAR }}.
                 </template>
               </template>
             </div>
@@ -715,7 +684,7 @@ async function submitPlan() {
               <span v-if="planError" class="chip critical">{{ planError }}</span>
               <span v-else-if="planSaved" class="chip good">Plan updated</span>
             </div>
-            <div class="section-note">Used for the projection above — independent of what's actually been transferred so far.</div>
+            <div class="section-note">Used for the projections above.</div>
           </form>
         </div>
       </section>
