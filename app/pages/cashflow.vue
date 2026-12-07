@@ -36,6 +36,7 @@ type Covenant = {
   debtScopeAssumption: string
   annualDebtService: { principal: number, interest: number, catchUpInterest: number, total: number }
   fullYearProjectionInputs: { loanInterestExpenseForYear: number, budgetedDepreciationForYear: number }
+  paychecks?: { inYear: number, extra: number, extraLabor: number }
 }
 type CashFlowResponse = {
   year: number
@@ -168,6 +169,13 @@ const dscrScoped = computed<number | null>(() => {
   if (projectedEbitdaScoped.value === null || !data.value) return null
   const denom = data.value.covenantScoped.annualDebtService.total
   return denom > 0 ? projectedEbitdaScoped.value / denom : null
+})
+// The same ratio with a 53rd paycheck taken out (a cash-basis timing item; see cashflow.get.ts).
+const dscrScoped52 = computed<number | null>(() => {
+  const pc = data.value?.covenantScoped.paychecks
+  if (!pc || pc.extra <= 0 || projectedEbitdaScoped.value === null || !data.value) return null
+  const denom = data.value.covenantScoped.annualDebtService.total
+  return denom > 0 ? (projectedEbitdaScoped.value + pc.extraLabor) / denom : null
 })
 const fcfEarned = computed(() => {
   const f = data.value?.thisYear.freeCashFlow
@@ -470,6 +478,13 @@ async function submitPlan() {
             </div>
             <div class="figure">{{ dscrScoped !== null ? fmtRatio(dscrScoped) : '—' }}</div>
             <div class="caption">EBITDA ÷ a year of payments on the SBA, Chen, Savage, Schaefer, Gilreath and Mis loans.</div>
+            <div v-if="dscrScoped52 !== null && data.covenantScoped.paychecks" class="adjusted-52">
+              <span>{{ fmtRatio(dscrScoped52) }} adjusted to 52 paychecks</span>
+              <span :class="['chip', dscrScoped52 >= data.covenantScoped.minimumRatio ? 'good' : 'critical']">
+                {{ dscrScoped52 >= data.covenantScoped.minimumRatio ? '✓ Meets' : '▼ Below' }}
+              </span>
+              <div class="caption">FY{{ data.covenantScoped.testYear }} has {{ data.covenantScoped.paychecks.inYear }} paychecks; this adds back {{ fmt(data.covenantScoped.paychecks.extraLabor) }}. Not the official reading unless the bank agrees.</div>
+            </div>
           </div>
         </div>
         <div class="fcf-breakdown">
@@ -719,6 +734,8 @@ async function submitPlan() {
 .hero-card .period { font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .hero-card .figure { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--ink); }
 .hero-card .caption { font-size: 12px; color: var(--ink-3); }
+.adjusted-52 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--hair); font-weight: 600; }
+.adjusted-52 .caption { flex-basis: 100%; font-weight: 400; }
 
 .fcf-breakdown {
   background: var(--surface); border: 1px solid var(--hair); border-radius: 18px;

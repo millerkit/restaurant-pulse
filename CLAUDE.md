@@ -54,6 +54,9 @@ Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends
   The Cash & Loans card shows the scoped reading (SBA + Chen, Savage, Schaefer, Gilreath, Mis); EBITDA
   adds back account 7020 loan interest (actuals for closed months, budget after) and budgeted
   depreciation (currently $0). Open questions with the bank are under "Not yet done".
+  A second line shows the ratio **adjusted to 52 paychecks** when the year has more (2026: 53): it adds back
+  December's paycheck labor (non-`flat` labor accounts) ÷ December's paydays per extra paycheck. Not official
+  unless the bank agrees.
 - **Pre-opening non-cash reclasses** (rent 6505 $60K, insurance catch-up 6752 Jan–May, serviceware 6785 on
   2026-06-20) are added back in Free Cash Flow only (`PRE_OPENING_NONCASH_ADJUSTMENTS`), not in Net Income.
 - **Gift cards** are a balance-sheet liability (QBO **2440** Gift Cards Outstanding; Toast's nightly JE credits it for

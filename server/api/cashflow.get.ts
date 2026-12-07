@@ -1,4 +1,5 @@
 import { ensureForecastsFresh } from '../utils/capacity-forecast'
+import { countPaydays, paydaysInMonth } from '#shared/utils/labor-model'
 import { GIFT_CARD_TRACKING_START } from '../utils/qbo-gift-card-sync'
 import { estimateDecemberGiftCards, type DecemberGiftCardEstimate, type GiftCardDay } from '../utils/gift-card-estimate'
 // Backs the Cash Flow tab (see CLAUDE.md's Debt Service / Cash Flow tab
@@ -714,6 +715,29 @@ export default defineEventHandler((event) => {
     }
   }
 
+  // 52-paycheck adjustment (Kit, 2026-12-07): payroll posts weekly on cash basis, so a year
+  // with a 53rd paycheck (2026: Jan 1, 2027's holiday payday lands Dec 31) carries an extra week
+  // of wages. The covenant card shows a second reading with the extra paychecks taken out, for the
+  // conversation with the bank; the official reading is unchanged. One paycheck = December's
+  // paycheck-driven labor (every leaf labor account except pay_type 'flat', i.e. monthly benefits)
+  // ÷ December's paydays, using December's actuals once it has closed and synced, else its budget
+  // (the same month-by-month rule as the projected Net Income).
+  const paychecksInYear = countPaydays(new Date(year, 0, 1), new Date(year, 11, 31))
+  const extraPaychecks = Math.max(0, paychecksInYear - 52)
+  let extraPaycheckLabor = 0
+  if (extraPaychecks > 0) {
+    const decPaydays = paydaysInMonth(year, 12)
+    const paycheckAccounts = `a.category = 'labor'
+      AND a.id NOT IN (SELECT parent_account_id FROM accounts WHERE parent_account_id IS NOT NULL)
+      AND a.id NOT IN (SELECT account_id FROM labor_position_settings WHERE pay_type = 'flat')`
+    const decLabor = asOfMonth > 12 && monthsWithActuals.has(12)
+      ? (db.prepare(`SELECT SUM(dli.amount) AS t FROM daily_line_items dli JOIN accounts a ON a.id = dli.account_id
+          WHERE ${paycheckAccounts} AND dli.date BETWEEN ? AND ?`).get(`${year}-12-01`, `${year}-12-31`) as { t: number | null }).t ?? 0
+      : (db.prepare(`SELECT SUM(bt.amount) AS t FROM budget_targets bt JOIN accounts a ON a.id = bt.account_id
+          WHERE ${paycheckAccounts} AND bt.year = ? AND bt.month = 12`).get(year) as { t: number | null }).t ?? 0
+    extraPaycheckLabor = decPaydays > 0 ? Math.round(decLabor / decPaydays) * extraPaychecks : 0
+  }
+
   // Second, narrower view of the same covenant (user's call 2026-10-06):
   // only the SBA, Chen, Savage, Schaefer, Gilreath and Mis loans — the other
   // investor notes (Jones, Miller, Price, Reid) are outside this calculation's
@@ -735,7 +759,8 @@ export default defineEventHandler((event) => {
     fullYearProjectionInputs: {
       loanInterestExpenseForYear,
       budgetedDepreciationForYear
-    }
+    },
+    paychecks: { inYear: paychecksInYear, extra: extraPaychecks, extraLabor: extraPaycheckLabor }
   }
 
   const upcomingSorted = allLoanRows

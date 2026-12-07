@@ -6960,3 +6960,17 @@ no longer shown), the 7020-vs-schedule and SBA-share explanation under P&L vs. C
 paragraph (now: next year's pace and buffer, where the balance lands, and the weekly amount needed or freed). The
 redundant "At budget, projected year-end Free Cash Flow" line now shows only when the outlook cards can't be built.
 The reserve label now reads QBO 1002 Loan Reserve (was 1005).
+
+## 2026-12-07: Covenant reading adjusted to 52 paychecks (Cash & Loans)
+
+Booking Jan 1, 2027's paycheck on Dec 31 (cash basis: funds leave Dec 30, staff paid Dec 31) gives 2026 53 paychecks,
+about $24–26K more labor, lowering profit and the covenant ratio. Dating it Jan 1 would misstate the books, and paying it
+late risks Massachusetts Wage Act penalties, so Kit asked for an adjusted reading instead, to take to the bank and the
+accountant (accrual-basis statements would remove the effect entirely).
+- `server/api/cashflow.get.ts`: `covenantScoped.paychecks = { inYear, extra, extraLabor }`. `extra` = paydays in the year
+  (`countPaydays`) − 52. One paycheck = December's labor on every leaf labor account except `pay_type = 'flat'` (monthly
+  ICHRA, ICHRA admin, PTO) ÷ December's paydays: actuals once December has closed and synced, else budget (same rule as
+  the projected Net Income). Production at the time: $130,899 ÷ 5 = $26,180.
+- `app/pages/cashflow.vue`: under the projected ratio, "N.NNx adjusted to 52 paychecks" with a ✓ Meets / ▼ Below chip and a
+  one-line note; shown only when the year has extra paychecks. The official ratio is unchanged.
+- Typecheck 259 → 259. Not checked in a browser (local Basic Auth credentials not available to the session).
