@@ -6936,3 +6936,16 @@ shorter notes (a rule for every page now, in CLAUDE.md's design rules).
   bookings from the local Nov 5 upload), `?asOf=2026-07-24` (mid-week: tinted past nights, Tonight outline), mobile
   and dark mode, and Summary for regressions.
 
+
+## 2026-12-05 – 12-07: December 2026 budget edits in production (data only, no code)
+
+All approved by Kit and applied by one-off scripts that matched accounts by `account_number`, checked current values
+and backed up first (backups deleted after the read-back).
+- **New Year's Eve**: `special_nights` 2026-12-31 `expected_revenue` → $4,440 (111 guests × $40 champagne; the
+  dinner itself is prepaid event revenue). The first of these writes ran without a backup, against the rule; disclosed.
+- **Retail** for December lowered to $8,000 after a slow first week: 4320 → $4,900, 4315 → $2,750, 4325 → $350.
+- **Labor, one more paycheck**: with holiday paydays (above), Jan 1, 2027's paycheck lands Dec 31, so December has 5,
+  but its plan froze Dec 1 with 4 (the current month is never repriced). Each wage/tax account that posted in the
+  Dec 4 run got that day's amount added to its Dec budget (+$23,798; ICHRA 6066, ICHRA admin 6065 and PTO 6063 left
+  alone, being monthly). December labor budget now $133,560 in `budget_targets`. January 2027 already repriced to 4
+  paychecks by the nightly labor forecast. The Dec `month_start` snapshot keeps the original 4-paycheck plan.
