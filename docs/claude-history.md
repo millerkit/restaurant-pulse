@@ -6986,3 +6986,16 @@ is late on a later day), plus ", with a $X dine-in goal" for owner/GM (sum of th
 An unstarted week's strip uses the sales caption for owner/GM. Verified locally with `/?asOf=` on Mon Jul 27 (last
 week only), Tue Jul 28 (new week first, then last week), Wed Jul 29 (unchanged "so far" panel). Typecheck count
 unchanged (259).
+
+## 2026-12-07 — Dining Room capacity 80 → 70 (production data change)
+
+Kit asked for it after a per-area, per-weekday fill pull (Sep 15 – Dec 6, regular nights): the Dining Room averaged
+43 (Tue) to 59 (Sat) guests, and no regular night had ever reached 90% of the old 80 (32 seats × 2.5 turns). Busiest
+nights since the move: 79 on Nov 17 (the Wild Things event night), then 68 on Sat Dec 5, 64 on Sep 5. Set to 32 seats ×
+**2.19 turns = 70** through `POST /api/capacity/settings` (run inside the machine against 127.0.0.1 with the machine's
+Basic Auth, so the route's own forecast refresh ran), after a backup at
+`/app/data/backups/pre-dr-capacity-2026-12-07T16-01-03-952Z.sqlite`. No forecast moved: every month's expected Dining
+Room covers (48–66, June highest) is already under 70, so the 2027 food/beverage budget ($2,626,923) and 2027 net income
+were identical before and after. The cap now matters only for What-If/Breakeven growth and "seats filled" figures.
+Same pull, for reference (average guests a night, Tue/Wed/Thu/Fri/Sat/Sun): Bar 11/14/16/24/23/12, Salon 3/5/5/7.5/9/5
+(nights with any Salon guests only), Chef's Counter 5/8/9/10/11/closed.
