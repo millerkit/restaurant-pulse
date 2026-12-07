@@ -107,8 +107,11 @@ Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends
 ## Auth and roles
 
 - `pulse.urbanhearth.net` is behind **Cloudflare Access** (email one-time PIN); the app verifies the
-  `Cf-Access-Jwt-Assertion` JWT, never just the Host header. The raw `restaurant-pulse.fly.dev` hostname
-  keeps shared Basic Auth as an owner backstop. Cloudflare's allow-list is edited in Cloudflare.
+  `Cf-Access-Jwt-Assertion` JWT, never just the Host header. **The raw `restaurant-pulse.fly.dev` address is
+  off in production since 2026-12-07** (pages redirect to the custom domain, API calls get 403). Emergency only:
+  `fly secrets set NUXT_BASIC_AUTH_BACKSTOP=true` turns the shared Basic Auth owner backstop back on there;
+  `fly secrets unset NUXT_BASIC_AUTH_BACKSTOP` afterwards. Local dev always uses Basic Auth. Cloudflare's
+  allow-list is edited in Cloudflare.
 - **Roles** (`user_roles`, `shared/utils/access.ts`, default deny, enforced on pages and API routes):
   Everyone lands on Home › Summary (`/`, `roleHome`). `owner` = everything; `gm` = read-only Nights, Daily Results, Covers &
   Spend, Seasonal Trends, Budget Check, Kitchen Hours & Cost with dollars, FOH Hours, plus "Sync now"; `kitchen` =

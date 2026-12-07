@@ -46,7 +46,14 @@ export default defineNuxtConfig({
     },
     basicAuth: {
       user: process.env.BASIC_AUTH_USER,
-      pass: process.env.BASIC_AUTH_PASS
+      pass: process.env.BASIC_AUTH_PASS,
+      // The shared-password backstop on any address other than the Cloudflare
+      // Access hostname (notably restaurant-pulse.fly.dev). Off by default in
+      // production since 2026-12-07; local dev always uses Basic Auth. For an
+      // emergency (Cloudflare down or misconfigured), turn it on at runtime with
+      // `fly secrets set NUXT_BASIC_AUTH_BACKSTOP=true` (the plain name alone is
+      // read at build time and does nothing), and unset it afterwards.
+      backstop: process.env.BASIC_AUTH_BACKSTOP === 'true'
     },
     cloudflareAccess: {
       // The custom-domain hostname Cloudflare Access gates (e.g.

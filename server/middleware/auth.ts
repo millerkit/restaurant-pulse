@@ -17,11 +17,14 @@ import type { Role } from '#shared/utils/access'
 //     spoofed Host claiming to be the custom domain must not be enough to
 //     get in without ever going through Cloudflare.
 //   - Everything else (notably the raw *.fly.dev hostname, which stays
-//     publicly resolvable and bypasses Cloudflare entirely) falls back to
-//     the original shared Basic Auth credential, kept intentionally as a
-//     backstop rather than left wide open.
-// If cloudflareAccess isn't configured (hostname/teamDomain/aud unset),
-// this is a no-op and every request uses Basic Auth, same as before.
+//     publicly resolvable and bypasses Cloudflare entirely) is refused in
+//     production since 2026-12-07: pages redirect to the Cloudflare Access
+//     hostname, API calls get a 403. The old shared Basic Auth backstop (always
+//     owner) only answers there when switched on with the
+//     NUXT_BASIC_AUTH_BACKSTOP=true Fly secret, for emergencies.
+// Local dev always uses Basic Auth. If cloudflareAccess isn't configured
+// (hostname/teamDomain/aud unset), every request uses Basic Auth so the app
+// can't lock its owner out.
 //
 // /privacy and /terms are the exception on both paths: Intuit's app-review
 // process (and QuickBooks users generally) must be able to load these pages
@@ -97,7 +100,7 @@ function enforceRole(event: H3Event, path: string, auth: { role: Role, email: st
 }
 
 export default defineEventHandler(async (event) => {
-  const path = event.path.split('?')[0]
+  const path = event.path.split('?')[0] ?? event.path
   if (PUBLIC_PATHS.includes(path) || path.startsWith('/_nuxt/')) return
 
   const { basicAuth, cloudflareAccess } = useRuntimeConfig()
@@ -113,6 +116,14 @@ export default defineEventHandler(async (event) => {
     const effective = applyViewAs(event, resolved)
     event.context.auth = effective
     return enforceRole(event, path, effective)
+  }
+
+  const accessConfigured = !!(cloudflareAccess.hostname && cloudflareAccess.teamDomain && cloudflareAccess.aud)
+  if (accessConfigured && !import.meta.dev && !basicAuth.backstop) {
+    if (path.startsWith('/api/')) {
+      throw createError({ statusCode: 403, statusMessage: `Use https://${cloudflareAccess.hostname}` })
+    }
+    return sendRedirect(event, `https://${cloudflareAccess.hostname}${event.path}`, 302)
   }
 
   checkBasicAuth(event, basicAuth.user, basicAuth.pass)

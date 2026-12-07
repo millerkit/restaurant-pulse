@@ -7116,3 +7116,27 @@ open to every role. Built as Sales › Top Sellers (`/top-sellers`).
 - **Access**: `/top-sellers` in `SALES_PAGES` and `/api/item-sales` in `SALES_API`, so every role sees it. Item sales
   only: no cost, pay or profit.
 - **Ideas not built**: change in rank vs. the previous period, item cost/margin (needs recipe costs), per-area mix.
+
+## fly.dev Basic Auth backstop turned off by default — 2026-12-07
+
+Kit asked about hardening auth before sharing the app more widely. The weakest door was the raw
+`restaurant-pulse.fly.dev` hostname: it skips Cloudflare Access and one shared Basic Auth password gave full owner
+access (no per-person audit, no revocation short of changing it for everyone). Earlier Kit had chosen to keep it as a
+backstop; now it is off unless switched on.
+
+- `server/middleware/auth.ts`: a request to any host other than the Cloudflare Access hostname, in production with
+  Access configured, is refused: pages 302 to `https://<CLOUDFLARE_ACCESS_HOSTNAME><same path>`, `/api/*` gets 403.
+  `/privacy`, `/terms` and `/_nuxt/` stay public as before. Local dev (`import.meta.dev`) and an app with Cloudflare
+  Access unconfigured still use Basic Auth, so the owner can't be locked out by a missing secret.
+- `nuxt.config.ts`: `runtimeConfig.basicAuth.backstop` (default false). Emergency switch: Fly secret
+  `NUXT_BASIC_AUTH_BACKSTOP=true` (runtime override; the plain name is only read at build time). Unset it afterwards.
+  `fly ssh console` remains available regardless.
+- Checked first: production `QBO_REDIRECT_URI` is `https://pulse.urbanhearth.net/api/qbo/callback`, so reconnecting
+  QuickBooks doesn't depend on the fly.dev address. fly.toml has no HTTP health checks.
+- Verified on a local production build (`node .output/server/index.mjs`, Access env vars set): switch off → page 302
+  to the custom domain with path and query kept, API 403 even with the right password, `/privacy` 200, custom host
+  without a JWT 401; switch on → no/wrong password 401, right password 200. Typecheck: no errors in the changed files
+  (the existing `path` possibly-undefined errors in auth.ts were fixed with `?? event.path`).
+- Also discussed (not built): Google sign-in through Cloudflare Access for the owners only (config in Google Cloud +
+  Cloudflare, no code); for a sellable multi-restaurant version, in-app auth via a hosted service or library, after
+  Toast partner access, per-restaurant settings and data separation.
