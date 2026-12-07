@@ -66,7 +66,7 @@ async function remove(p: Person) {
     <p class="pa-note">
       Pick what each person can see. <strong>Owner</strong>: everything. <strong>General Manager</strong>: This Week, Daily Results (sales), Covers &amp; Spend,
       Seasonal Trends, FOH Hours and Kitchen Hours &amp; Cost with dollars (the Executive Chef's pay is left out). <strong>Kitchen</strong>: Kitchen Hours &amp; Cost with
-      percentages and hours only. <strong>Floor Manager</strong>: the same as Kitchen, but with FOH Hours instead of Kitchen Hours &amp; Cost. <strong>Beverage Director</strong>: Summary and Nights (guest counts) only. Everyone except owners is read-only. A new person's email must also be added to the Cloudflare Access allow-list or they can't sign in.
+      percentages and hours only. <strong>Floor Manager</strong>: the same as Kitchen, but with FOH Hours instead of Kitchen Hours &amp; Cost. <strong>Beverage Director</strong>: Summary and Nights. Everyone can see the Sales pages (Covers &amp; Spend, Daily Results' sales view, Seasonal Trends); the profit view is for owners and the GM. Everyone except owners is read-only. A new person's email must also be added to the Cloudflare Access allow-list or they can't sign in.
     </p>
     <ul class="pa-list">
       <li v-for="p in data?.people ?? []" :key="p.email">

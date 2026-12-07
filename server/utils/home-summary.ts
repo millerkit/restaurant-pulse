@@ -16,8 +16,9 @@
 //   gm      - covers, sales vs. goal, spend per guest, month pace, last closed month's profit,
 //             food & drink cost and labor %. Profit matches the owner's figure: non-owners see
 //             owner pay folded into labor, never broken out or removed.
-//   kitchen - guest counts (each night in the strip), last closed month's food cost %, what's
-//             coming up (no dollar amounts anywhere, including special nights' expected revenue).
+//   kitchen, floor, beverage - since 2026-12-07 (Kit) the same sales facts as the GM: covers, sales
+//             vs. goal, spend per guest, month pace, special nights' dollars. No profit or cost %
+//             against targets; instead last closed month's food cost % on its own.
 //
 // Profit and cost percentages are only ever stated for closed, fully synced months: month-to-date
 // P&L is cash basis and understates expenses until the month's bills land.
@@ -101,8 +102,11 @@ export type CashInputs = {
 }
 
 const ALL: Role[] = ['owner', 'gm', 'kitchen', 'floor', 'beverage']
-// Roles that never see dollars and share the Sous Chef's view: guest counts and food cost %, no dollars.
-const GUESTS_ONLY: Role[] = ['kitchen', 'floor', 'beverage']
+// Sales, spend per guest and goals: everyone (Kit, 2026-12-07; they see the Sales pages too).
+const SALES: Role[] = ALL
+// Roles without profit or cost-% access: they get last month's food cost % on its own instead.
+const STAFF: Role[] = ['kitchen', 'floor', 'beverage']
+// Profit and cost % vs. targets.
 const MONEY: Role[] = ['owner', 'gm']
 const OWNER: Role[] = ['owner']
 
@@ -192,7 +196,8 @@ function netIncomeOf(t: Record<string, number>) {
 export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashInputs | null): HomeSummary {
   const facts: Fact[] = []
   const notices: string[] = []
-  const guestsOnly = GUESTS_ONLY.includes(role)
+  // Staff roles open Nights as the kitchen view (/kitchen-week), owner and GM as /this-week.
+  const nightsPage = roleCanViewPage(role, '/this-week') ? '/this-week' : '/kitchen-week'
 
   // Capped at today (synced data never runs past it in production; this keeps a dev "as of" day honest).
   const toastThrough = (db.prepare('SELECT MIN(MAX(date), ?) AS d FROM daily_toast_metrics').get(today) as { d: string | null }).d
@@ -221,7 +226,7 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
   if (toastThrough && toastThrough < addDays(today, -3)) {
     notices.push(`Guest counts are only synced through ${shortDate(toastThrough)}.`)
   }
-  if (!guestsOnly && salesThrough && salesThrough < addDays(today, -3)) {
+  if (salesThrough && salesThrough < addDays(today, -3)) {
     notices.push(`Sales from QuickBooks are only synced through ${shortDate(salesThrough)}, so dollar figures are left out until they catch up.`)
   }
 
@@ -254,20 +259,20 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
       if (n.plan?.kind === 'closed') continue // the night strip shows it (with the holiday's name)
       const label = n.plan?.note ? n.plan.note : n.plan?.kind === 'buyout' ? 'buyout' : n.plan?.kind === 'offsite' ? 'off-site event' : n.plan?.kind === 'catering' ? 'catering' : 'event'
       const guests = n.covers && n.covers >= MIN_COVERS_FOR_OPEN_DAY ? `, with ${n.covers} guests` : ''
-      // Without synced sales, owner and GM get the same dollar-free sentence as the kitchen.
-      facts.push({ id: `special-${n.date}`, section, tone: 'neutral', weight: 0, roles: salesSynced ? GUESTS_ONLY : ALL, text: `${day} was the ${label}${guests}.` })
+      // Without synced sales, the dollar-free sentence; with them, the one below.
+      if (!salesSynced) facts.push({ id: `special-${n.date}`, section, tone: 'neutral', weight: 0, roles: ALL, text: `${day} was the ${label}${guests}.` })
       if (salesSynced) {
         // Event sales (41xx) only; a buyout's price rings into dine-in, so that night's dine-in counts.
         const brought = n.plan?.kind === 'buyout' ? (n.core ?? 0) : n.event
         facts.push({
-          id: `special-$-${n.date}`, section, tone: brought > 0 ? 'good' : 'neutral', weight: 0, roles: MONEY,
+          id: `special-$-${n.date}`, section, tone: brought > 0 ? 'good' : 'neutral', weight: 0, roles: SALES,
           text: brought > 0 ? `${day}’s ${label} brought in ${money(brought)}${guests}.` : `${day} was the ${label}${guests}.`
         })
       }
     }
   }
 
-  // The six-night strip: sales vs. goal for owner/GM (when synced), guests vs. expected otherwise.
+  // The six-night strip: sales vs. goal (when synced), guests vs. expected otherwise.
   // Nights after `through` haven't been synced yet ("Tonight" / "To come", or their planned closure/event).
   const stripFor = (nights: Night[], basis: 'sales' | 'covers', through: string): SummaryNight[] => nights.map((n) => {
     const tile = stripTile(n, basis, through)
@@ -331,7 +336,7 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
 
     specialFacts(nights, 'week', salesSynced)
 
-    // Sales vs. the weekly goal, and spend per guest (owner and GM).
+    // Sales vs. the weekly goal, and spend per guest.
     if (salesSynced) {
       const goalNights = nights.filter(n => n.kind !== 'closed' && n.dollarTarget != null)
       const goal = goalNights.reduce((s, n) => s + n.dollarTarget!, 0)
@@ -340,11 +345,11 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
         const diff = actual / goal - 1
         const stat = (note: string, dir?: 'up' | 'down'): Stat => ({ label: 'Dine-in sales', value: money(actual), note, dir, order: 1 })
         if (diff >= 0.02) {
-          facts.push({ id: 'sales', primary: true, section: 'week', tone: 'good', weight: diff, roles: MONEY, text: `Dine-in sales reached ${money(actual)}, ${pctWhole(diff)} above the weekly goal of ${money(goal)}.`, headline: `dine-in sales beat the weekly goal by ${pctWhole(diff)}`, stat: stat(`${pctWhole(diff)} above ${money(goal)} goal`, 'up') })
+          facts.push({ id: 'sales', primary: true, section: 'week', tone: 'good', weight: diff, roles: SALES, text: `Dine-in sales reached ${money(actual)}, ${pctWhole(diff)} above the weekly goal of ${money(goal)}.`, headline: `dine-in sales beat the weekly goal by ${pctWhole(diff)}`, stat: stat(`${pctWhole(diff)} above ${money(goal)} goal`, 'up') })
         } else if (diff > -STEADY_PCT) {
-          facts.push({ id: 'sales', primary: true, section: 'week', tone: 'neutral', weight: 0, roles: MONEY, text: `Dine-in sales came in at ${money(actual)}, close to the weekly goal of ${money(goal)}.`, stat: stat(`close to ${money(goal)} goal`) })
+          facts.push({ id: 'sales', primary: true, section: 'week', tone: 'neutral', weight: 0, roles: SALES, text: `Dine-in sales came in at ${money(actual)}, close to the weekly goal of ${money(goal)}.`, stat: stat(`close to ${money(goal)} goal`) })
         } else {
-          facts.push({ id: 'sales', primary: true, section: 'week', tone: 'concern', weight: -diff, roles: MONEY, text: `Dine-in sales reached ${money(actual)}, about ${pctWhole(diff)} short of the ${money(goal)} weekly goal.`, headline: `dine-in sales finished about ${pctWhole(diff)} short of goal`, stat: stat(`${pctWhole(diff)} short of ${money(goal)} goal`, 'down') })
+          facts.push({ id: 'sales', primary: true, section: 'week', tone: 'concern', weight: -diff, roles: SALES, text: `Dine-in sales reached ${money(actual)}, about ${pctWhole(diff)} short of the ${money(goal)} weekly goal.`, headline: `dine-in sales finished about ${pctWhole(diff)} short of goal`, stat: stat(`${pctWhole(diff)} short of ${money(goal)} goal`, 'down') })
         }
       }
       const spendNights = ordinary.filter(n => (n.core ?? 0) > 0)
@@ -353,13 +358,13 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
         const spend = spendNights.reduce((s, n) => s + n.core!, 0) / spendNights.reduce((s, n) => s + n.covers!, 0)
         const chg = spend / typical - 1
         const stat = (note: string, dir?: 'up' | 'down'): Stat => ({ label: 'Spend per guest', value: money(spend), note, dir, order: 3 })
-        if (chg >= 0.04) facts.push({ id: 'spend', section: 'week', tone: 'good', weight: chg, roles: MONEY, text: `Guests spent about ${money(spend)} each, up from a typical ${money(typical)}.`, headline: 'guests spent more per visit', stat: stat(`typical ${money(typical)}`, 'up') })
-        else if (chg <= -0.04) facts.push({ id: 'spend', section: 'week', tone: 'concern', weight: -chg, roles: MONEY, text: `Spend per guest eased to about ${money(spend)}, from a typical ${money(typical)}.`, headline: 'spend per guest dipped', salesSide: true, reason: 'lower spend per guest', stat: stat(`typical ${money(typical)}`, 'down'), calmStat: { dir: undefined } })
-        else facts.push({ id: 'spend', section: 'week', tone: 'neutral', weight: 0, roles: MONEY, text: `Spend per guest held steady at about ${money(spend)}.`, stat: stat(`typical ${money(typical)}`) })
+        if (chg >= 0.04) facts.push({ id: 'spend', section: 'week', tone: 'good', weight: chg, roles: SALES, text: `Guests spent about ${money(spend)} each, up from a typical ${money(typical)}.`, headline: 'guests spent more per visit', stat: stat(`typical ${money(typical)}`, 'up') })
+        else if (chg <= -0.04) facts.push({ id: 'spend', section: 'week', tone: 'concern', weight: -chg, roles: SALES, text: `Spend per guest eased to about ${money(spend)}, from a typical ${money(typical)}.`, headline: 'spend per guest dipped', salesSide: true, reason: 'lower spend per guest', stat: stat(`typical ${money(typical)}`, 'down'), calmStat: { dir: undefined } })
+        else facts.push({ id: 'spend', section: 'week', tone: 'neutral', weight: 0, roles: SALES, text: `Spend per guest held steady at about ${money(spend)}.`, stat: stat(`typical ${money(typical)}`) })
       }
     }
 
-    const basis: 'sales' | 'covers' = !guestsOnly && salesSynced ? 'sales' : 'covers'
+    const basis: 'sales' | 'covers' = salesSynced ? 'sales' : 'covers'
     lastStrip = { basis, items: stripFor(nights, basis, lastSunday) }
   }
 
@@ -368,7 +373,7 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
   // night of it has synced (Kit, 2026-12-07: the week changes over on Tuesday), as a strip of nights to come.
   let thisWeek: { start: string, end: string, through: string, started: boolean } | null = null
   let thisStrip: WeekBlock['nights'] | null = null
-  let thisWeekGoal = 0 // the week's dine-in goal, for the not-yet-started headline (owner/GM)
+  let thisWeekGoal = 0 // the week's dine-in goal, for the not-yet-started headline
   const thisStart = addDays(today, -((dow(today) + 5) % 7)) // Tuesday on/before today
   const thisThrough = toastThrough ? (toastThrough < today ? toastThrough : addDays(today, -1)) : null
   if (dow(today) !== 1 && (!week || thisStart > week.start)) {
@@ -396,7 +401,7 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
 
     specialFacts(past, 'thisweek', salesSynced)
 
-    // Dine-in sales so far vs. the goal for the same nights (owner and GM).
+    // Dine-in sales so far vs. the goal for the same nights.
     if (salesSynced) {
       const goalNights = past.filter(n => n.kind !== 'closed' && n.dollarTarget != null)
       const goal = goalNights.reduce((s, n) => s + n.dollarTarget!, 0)
@@ -405,9 +410,9 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
         const diff = actual / goal - 1
         const after = `after ${goalNights.length} night${goalNights.length === 1 ? '' : 's'}`
         const stat = (note: string, dir?: 'up' | 'down'): Stat => ({ label: 'Dine-in sales', value: money(actual), note, dir, order: 1 })
-        if (diff >= 0.02) facts.push({ id: 'tw-sales', primary: true, section: 'thisweek', tone: 'good', weight: diff, roles: MONEY, text: `Dine-in sales are at ${money(actual)} ${after}, ${pctWhole(diff)} above the ${money(goal)} goal for those nights.`, headline: `dine-in sales are ${pctWhole(diff)} ahead of goal`, stat: stat(`${pctWhole(diff)} above ${money(goal)} goal`, 'up') })
-        else if (diff > -STEADY_PCT) facts.push({ id: 'tw-sales', primary: true, section: 'thisweek', tone: 'neutral', weight: 0, roles: MONEY, text: `Dine-in sales are at ${money(actual)} ${after}, close to the ${money(goal)} goal for those nights.`, stat: stat(`close to ${money(goal)} goal`) })
-        else facts.push({ id: 'tw-sales', primary: true, section: 'thisweek', tone: 'concern', weight: -diff, roles: MONEY, text: `Dine-in sales are at ${money(actual)} ${after}, about ${pctWhole(diff)} short of the ${money(goal)} goal for those nights.`, headline: `dine-in sales are about ${pctWhole(diff)} behind goal`, stat: stat(`${pctWhole(diff)} short of ${money(goal)} goal`, 'down') })
+        if (diff >= 0.02) facts.push({ id: 'tw-sales', primary: true, section: 'thisweek', tone: 'good', weight: diff, roles: SALES, text: `Dine-in sales are at ${money(actual)} ${after}, ${pctWhole(diff)} above the ${money(goal)} goal for those nights.`, headline: `dine-in sales are ${pctWhole(diff)} ahead of goal`, stat: stat(`${pctWhole(diff)} above ${money(goal)} goal`, 'up') })
+        else if (diff > -STEADY_PCT) facts.push({ id: 'tw-sales', primary: true, section: 'thisweek', tone: 'neutral', weight: 0, roles: SALES, text: `Dine-in sales are at ${money(actual)} ${after}, close to the ${money(goal)} goal for those nights.`, stat: stat(`close to ${money(goal)} goal`) })
+        else facts.push({ id: 'tw-sales', primary: true, section: 'thisweek', tone: 'concern', weight: -diff, roles: SALES, text: `Dine-in sales are at ${money(actual)} ${after}, about ${pctWhole(diff)} short of the ${money(goal)} goal for those nights.`, headline: `dine-in sales are about ${pctWhole(diff)} behind goal`, stat: stat(`${pctWhole(diff)} short of ${money(goal)} goal`, 'down') })
       }
       // Spend per guest on regular nights so far (two or more), mainly to explain a sales shortfall.
       const spendNights = past.filter(n => n.kind === 'ordinary' && (n.core ?? 0) > 0 && (n.covers ?? 0) > 0)
@@ -416,15 +421,15 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
         const spend = spendNights.reduce((s, n) => s + n.core!, 0) / spendNights.reduce((s, n) => s + n.covers!, 0)
         const chg = spend / typical - 1
         const stat = (note: string, dir?: 'up' | 'down'): Stat => ({ label: 'Spend per guest', value: money(spend), note, dir, order: 3 })
-        if (chg >= 0.04) facts.push({ id: 'tw-spend', section: 'thisweek', tone: 'good', weight: chg, roles: MONEY, text: `Guests are spending about ${money(spend)} each, up from a typical ${money(typical)}.`, headline: 'guests are spending more per visit', stat: stat(`typical ${money(typical)}`, 'up') })
-        else if (chg <= -0.04) facts.push({ id: 'tw-spend', section: 'thisweek', tone: 'concern', weight: -chg, roles: MONEY, text: `Spend per guest is about ${money(spend)}, below a typical ${money(typical)}.`, headline: 'spend per guest is down', salesSide: true, reason: 'lower spend per guest', stat: stat(`typical ${money(typical)}`, 'down'), calmStat: { dir: undefined } })
-        else facts.push({ id: 'tw-spend', section: 'thisweek', tone: 'neutral', weight: 0, roles: MONEY, text: `Spend per guest is about ${money(spend)}, near a typical ${money(typical)}.`, stat: stat(`typical ${money(typical)}`) })
+        if (chg >= 0.04) facts.push({ id: 'tw-spend', section: 'thisweek', tone: 'good', weight: chg, roles: SALES, text: `Guests are spending about ${money(spend)} each, up from a typical ${money(typical)}.`, headline: 'guests are spending more per visit', stat: stat(`typical ${money(typical)}`, 'up') })
+        else if (chg <= -0.04) facts.push({ id: 'tw-spend', section: 'thisweek', tone: 'concern', weight: -chg, roles: SALES, text: `Spend per guest is about ${money(spend)}, below a typical ${money(typical)}.`, headline: 'spend per guest is down', salesSide: true, reason: 'lower spend per guest', stat: stat(`typical ${money(typical)}`, 'down'), calmStat: { dir: undefined } })
+        else facts.push({ id: 'tw-spend', section: 'thisweek', tone: 'neutral', weight: 0, roles: SALES, text: `Spend per guest is about ${money(spend)}, near a typical ${money(typical)}.`, stat: stat(`typical ${money(typical)}`) })
       }
     }
 
-    const basis: 'sales' | 'covers' = !guestsOnly && (salesSynced || !started) ? 'sales' : 'covers'
+    const basis: 'sales' | 'covers' = salesSynced || !started ? 'sales' : 'covers'
     thisStrip = { basis, items: stripFor(nights, basis, thisThroughDay) }
-    if (!started && !guestsOnly) {
+    if (!started) {
       thisWeekGoal = nights.filter(n => n.kind !== 'closed' && !(n.plan && (n.plan.kind === 'closed' || n.plan.kind === 'offsite')) && n.dollarTarget != null)
         .reduce((sum, n) => sum + n.dollarTarget!, 0)
     }
@@ -453,8 +458,8 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
     }
   }
 
-  // Dine-in sales projection for the month vs. its frozen plan (owner and GM).
-  if (!guestsOnly && salesThrough && salesThrough >= addDays(today, -3)) {
+  // Dine-in sales projection for the month vs. its frozen plan.
+  if (salesThrough && salesThrough >= addDays(today, -3)) {
     try {
       const proj = computeRevenueProjection(db, ty, tm)
       const plan = sumByAccounts(db, CORE_REVENUE_ACCOUNT_NUMBERS, monthStart, monthEndIso(ty, tm), 'budget')
@@ -463,9 +468,9 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
         const left = proj.nights.filter(x => !(x.special && (x.special.kind === 'closed' || x.special.kind === 'offsite'))).length
         const leftText = left > 0 ? `, with ${left} service night${left === 1 ? '' : 's'} still to go` : ''
         const stat = (note: string, dir?: 'up' | 'down'): Stat => ({ label: 'Projected dine-in', value: money(proj.projectedCoreTotal), note, dir, order: 1 })
-        if (r >= 0.03) facts.push({ id: 'month-sales', primary: true, section: 'month', tone: 'good', weight: r, roles: MONEY, text: `${monthName} is on track for about ${money(proj.projectedCoreTotal)} in dine-in sales, ${pctWhole(r)} above plan${leftText}.`, stat: stat(`${pctWhole(r)} above ${money(plan)} plan`, 'up') })
-        else if (r > -0.03) facts.push({ id: 'month-sales', primary: true, section: 'month', tone: 'neutral', weight: 0, roles: MONEY, text: `${monthName} is on track for about ${money(proj.projectedCoreTotal)} in dine-in sales, close to the plan of ${money(plan)}${leftText}.`, stat: stat(`close to ${money(plan)} plan`) })
-        else facts.push({ id: 'month-sales', primary: true, section: 'month', tone: 'concern', weight: -r, roles: MONEY, text: `${monthName} is heading for about ${money(proj.projectedCoreTotal)} in dine-in sales, ${pctWhole(r)} below the plan of ${money(plan)}${leftText}.`, stat: stat(`${pctWhole(r)} below ${money(plan)} plan`, 'down') })
+        if (r >= 0.03) facts.push({ id: 'month-sales', primary: true, section: 'month', tone: 'good', weight: r, roles: SALES, text: `${monthName} is on track for about ${money(proj.projectedCoreTotal)} in dine-in sales, ${pctWhole(r)} above plan${leftText}.`, stat: stat(`${pctWhole(r)} above ${money(plan)} plan`, 'up') })
+        else if (r > -0.03) facts.push({ id: 'month-sales', primary: true, section: 'month', tone: 'neutral', weight: 0, roles: SALES, text: `${monthName} is on track for about ${money(proj.projectedCoreTotal)} in dine-in sales, close to the plan of ${money(plan)}${leftText}.`, stat: stat(`close to ${money(plan)} plan`) })
+        else facts.push({ id: 'month-sales', primary: true, section: 'month', tone: 'concern', weight: -r, roles: SALES, text: `${monthName} is heading for about ${money(proj.projectedCoreTotal)} in dine-in sales, ${pctWhole(r)} below the plan of ${money(plan)}${leftText}.`, stat: stat(`${pctWhole(r)} below ${money(plan)} plan`, 'down') })
       }
     } catch { /* projection unavailable: the sentence is simply left out */ }
   }
@@ -534,7 +539,7 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
         ? (Math.abs(vsPlan) >= 0.005 ? `${points(vsPlan)} ${vsPlan > 0 ? 'over' : 'under'} ${pctOne(fcPlan)} plan` : `on the ${pctOne(fcPlan)} plan`)
         : fcBefore != null ? `${MONTH_NAMES[before.m - 1]} was ${pctOne(fcBefore)}` : undefined
       const dir = Math.abs(gap) >= 0.005 ? (gap > 0 ? 'up' as const : 'down' as const) : undefined
-      facts.push({ id: 'food-cost', primary: true, section: 'lastmonth', tone, weight: Math.abs(vsPlan || d), roles: GUESTS_ONLY, text, stat: { label: 'Food cost', value: pctOne(fc), note, dir, order: 1 } })
+      facts.push({ id: 'food-cost', primary: true, section: 'lastmonth', tone, weight: Math.abs(vsPlan || d), roles: STAFF, text, stat: { label: 'Food cost', value: pctOne(fc), note, dir, order: 1 } })
     }
   }
 
@@ -578,10 +583,9 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
       case 'catering': base = `${w}: catering${note} alongside dinner.`; break
       default: base = `${w}: ${p.note ?? 'event night'}.`
     }
-    facts.push({ id: `ahead-${p.date}`, section: 'ahead', tone: 'neutral', weight: 0, order: order++, roles: GUESTS_ONLY, text: base })
     const dollars = p.kind === 'buyout' ? p.expectedRevenue : p.eventRevenue
     const withMoney = dollars > 0 && p.kind !== 'closed' ? base.replace(/\.$/, `, ${money(dollars)} expected.`) : base
-    facts.push({ id: `ahead-$-${p.date}`, section: 'ahead', tone: 'neutral', weight: 0, order: order++, roles: MONEY, text: withMoney })
+    facts.push({ id: `ahead-${p.date}`, section: 'ahead', tone: 'neutral', weight: 0, order: order++, roles: SALES, text: withMoney })
   }
 
   // Bookings: only from a fresh OpenTable upload, and only for nights from today on (the pace is
@@ -658,7 +662,7 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
   const link = (to: string, label: string) => (roleCanViewPage(role, to) ? { to, label } : null)
   const sectionDefs: { key: SectionKey, title: string, link: { to: string, label: string } | null }[] = [
     { key: 'month', title: `${monthName} so far`, link: link('/budget', 'Budget Check') },
-    { key: 'ahead', title: 'Looking ahead', link: guestsOnly ? link('/kitchen-week', 'Next 7 nights') : link('/this-week', 'Next 2 weeks') },
+    { key: 'ahead', title: 'Looking ahead', link: link(nightsPage, nightsPage === '/this-week' ? 'Next 2 weeks' : 'Next 7 nights') },
     { key: 'lastmonth', title: `${prevName} results`, link: link('/pl', 'Profit & Loss') },
     { key: 'cash', title: 'Cash and loans', link: link('/cashflow', 'Cash & Loans') }
   ]
@@ -666,9 +670,9 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
     .map(s => ({ ...s, stats: statsOf(s.key), items: sorted(s.key).map(f => ({ tone: f.tone, text: f.text })) }))
     .filter(s => s.items.length > 0 || s.stats.length > 0)
 
-  // Headlines. With a sales fact (owner, GM): sales vs. goal leads; on/above goal it's good news only,
+  // Headlines. With a sales fact: sales vs. goal leads; on/above goal it's good news only,
   // short of goal it is explained by the week's reasons (fewer guests, lower spend). Without one
-  // (Sous Chef, Floor Manager): the biggest good news first, then the biggest concern.
+  // (sales not synced yet): the biggest good news first, then the biggest concern.
   const headlineFor = (key: 'thisweek' | 'week') => {
     const sales = visible.find(f => f.id === SALES_FACT[key])
     if (sales?.tone === 'concern') {
@@ -699,14 +703,14 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
       start: thisWeek.start, end: thisWeek.end,
       headline: thisWeek.started
         ? headlineFor('thisweek')
-        : `${today === thisWeek.start ? 'A new week starts tonight' : 'No night of this week has synced yet'}${thisWeekGoal > 0 ? `, with a ${money(thisWeekGoal)} dine-in goal` : ''}.`, link: guestsOnly ? link('/kitchen-week', 'Night by night') : link('/this-week', 'Night by night'),
+        : `${today === thisWeek.start ? 'A new week starts tonight' : 'No night of this week has synced yet'}${thisWeekGoal > 0 ? `, with a ${money(thisWeekGoal)} dine-in goal` : ''}.`, link: link(nightsPage, 'Night by night'),
       nights: thisStrip, stats: statsOf('thisweek'), items: sorted('thisweek').map(f => ({ tone: f.tone, text: f.text }))
     })
   }
   if (week && lastStrip) {
     weeks.push({
       key: 'week', title: `Last week (${range(week.start, week.end)})`, start: week.start, end: week.end,
-      headline: headlineFor('week'), link: guestsOnly ? null : link('/pl/revenue-calendar', 'Daily Results'),
+      headline: headlineFor('week'), link: link('/pl/revenue-calendar', 'Daily Results'),
       nights: lastStrip, stats: statsOf('week'), items: sorted('week').map(f => ({ tone: f.tone, text: f.text }))
     })
   }

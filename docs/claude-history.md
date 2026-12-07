@@ -7013,3 +7013,26 @@ Manager (`GUESTS_ONLY` in `server/utils/home-summary.ts`: guest counts, last mon
 0031 rebuilds `user_roles` to allow the new value (same pattern as 0024). Settings › People & Access lists the role and
 has a "Preview as Beverage Director" button. Katie's email must be set to this role in People & Access (and be on the
 Cloudflare Access allow-list) after deploy. Typecheck error count unchanged (259).
+
+## 2026-12-07 — Sales pages opened to every role
+
+Kit: the Sales data is useful, give everyone access. Covers & Spend (`/capacity`, not the `?tab=edit` Capacity editor),
+Seasonal Trends (`/historical`) and Daily Results (`/pl/revenue-calendar`) are now open to kitchen, floor and beverage
+(`SALES_PAGES` and `SALES_API` = `/api/pl`, `/api/capacity` in `shared/utils/access.ts`). Daily Results' **profit view stays
+owner/GM only**: `/api/nightly-margin` prices each night's hours at a blended hourly wage (an average wage rate staff could
+read) plus a fixed labor share. The page checks `roleCanCallApi(role, '/api/nightly-margin')`, skips that fetch and hides the
+Sales/Profit toggle otherwise. `/api/pl` already blanked P&L totals and cost targets for non-owners, unchanged.
+
+Home › Summary followed so the app reads consistently: the sales facts (weekly sales vs. goal, spend per guest, this week's
+goal, month projection vs. plan, special nights' and upcoming events' dollars) moved from `MONEY` to `SALES` (= every role);
+profit and cost % vs. targets stay `MONEY` (owner, GM); staff keep last closed month's food cost % (`STAFF`). The old
+dollar-free duplicates of the special-night and looking-ahead sentences were removed, and the `guestsOnly` switch is gone
+(Nights links pick `/this-week` or `/kitchen-week` by what the role can open). Staff now get the sales-first headline.
+
+Considered and not changed: the profit view's fixed labor share includes the Executive Chef and Business Manager salaries
+(6054/6057, Management Salaries). It is one blended total (all management salaries + benefits + payroll taxes ÷ operating
+nights), the same "folded in, never broken out" treatment the GM's Summary profit gets, so it was left as is.
+
+Verified locally with "Preview as" for each role: the three pages load for kitchen/floor/beverage, `/api/nightly-margin` is 403
+for them (200 for GM), FOH Hours still floor/GM only, and the beverage Summary (asOf 2026-07-22) leads with dine-in sales and
+shows no profit. Typecheck count unchanged (259).

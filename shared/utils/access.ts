@@ -12,15 +12,17 @@
 //   floor   - the Floor Manager (2026-11-17): exactly what kitchen sees (Summary, This Week for the
 //             kitchen), except FOH Hours (/foh-hours) in place of Kitchen Hours & Cost. FOH Hours includes
 //             sales per server (Toast's Employee productivity figures): Kit decided the GM and the Floor
-//             Manager both see those dollars, so /api/foh-hours is the one dollar-carrying route floor may
-//             call. Not allowed on /api/dashboard, /api/kitchen-labor or anything with pay.
+//             Manager both see those dollars. Not allowed on /api/dashboard, /api/kitchen-labor or
+//             anything with pay.
 //   beverage - the Beverage Director (Katie, 2026-12-07): the Floor Manager's Home pages (Summary,
-//             This Week for the kitchen) without FOH Hours. Covers only, no dollars.
+//             This Week for the kitchen) without FOH Hours, plus the Sales pages below.
+//   Sales pages (2026-12-07, Kit): every role sees Covers & Spend, Seasonal Trends and the sales
+//             view of Daily Results (SALES_PAGES / SALES_API). Daily Results' profit view
+//             (/api/nightly-margin: an average wage rate and fixed labor) stays owner/GM only.
 //   kitchen - read-only: This Week for the kitchen (covers and bookings only, /kitchen-week) and
 //             Kitchen Hours & Cost, percentages and hours only (forced server-side, see
-//             server/api/kitchen-labor.get.ts). Kitchen is deliberately NOT allowed on
-//             /api/dashboard or /api/booking-pace (they carry dollar goals, budgets, special-night
-//             revenue); /api/kitchen-week selects only covers, so there is nothing to redact.
+//             server/api/kitchen-labor.get.ts). Not allowed on /api/dashboard or /api/booking-pace
+//             (budgets, cost pace); /api/kitchen-week selects only covers.
 // Default deny: anything not listed here is owner-only.
 
 export type Role = 'owner' | 'gm' | 'kitchen' | 'floor' | 'beverage'
@@ -33,27 +35,32 @@ export const ROLE_LABELS: Record<Role, string> = {
   beverage: 'Beverage Director'
 }
 
+const SALES_PAGES = ['/capacity', '/pl/revenue-calendar', '/historical']
 const PAGES: Record<Exclude<Role, 'owner'>, string[]> = {
-  gm: ['/', '/this-week', '/pl/revenue-calendar', '/capacity', '/historical', '/kitchen-labor', '/foh-hours', '/budget'],
-  kitchen: ['/', '/kitchen-week', '/kitchen-labor'],
-  floor: ['/', '/kitchen-week', '/foh-hours'],
-  beverage: ['/', '/kitchen-week']
+  gm: ['/', '/this-week', ...SALES_PAGES, '/kitchen-labor', '/foh-hours', '/budget'],
+  kitchen: ['/', '/kitchen-week', ...SALES_PAGES, '/kitchen-labor'],
+  floor: ['/', '/kitchen-week', ...SALES_PAGES, '/foh-hours'],
+  beverage: ['/', '/kitchen-week', ...SALES_PAGES]
 }
 
 // Read-only API prefixes (matched exactly or as a path prefix). Anything with a
 // method other than GET/HEAD is denied unless listed in API_WRITES.
 const COMMON_GET = ['/api/me', '/api/sync-status', '/api/home-summary']
+// Covers & Spend (/api/capacity and its sub-routes; the edit tab's POST stays owner-only), Seasonal
+// Trends (/api/capacity/history) and Daily Results' sales view (/api/pl, which blanks P&L totals and
+// cost targets for non-owners).
+const SALES_API = ['/api/pl', '/api/capacity']
 const API_GET: Record<Exclude<Role, 'owner'>, string[]> = {
   gm: [
     ...COMMON_GET,
-    '/api/dashboard', '/api/booking-pace', '/api/pl', '/api/capacity',
+    ...SALES_API, '/api/dashboard', '/api/booking-pace',
     '/api/kitchen-labor', '/api/foh-hours', '/api/nightly-margin',
     // Budget Check
     '/api/budget/targets', '/api/budget/actuals', '/api/budget/overspending-detail'
   ],
-  kitchen: [...COMMON_GET, '/api/kitchen-labor', '/api/kitchen-week'],
-  floor: [...COMMON_GET, '/api/kitchen-week', '/api/foh-hours'],
-  beverage: [...COMMON_GET, '/api/kitchen-week']
+  kitchen: [...COMMON_GET, ...SALES_API, '/api/kitchen-labor', '/api/kitchen-week'],
+  floor: [...COMMON_GET, ...SALES_API, '/api/kitchen-week', '/api/foh-hours'],
+  beverage: [...COMMON_GET, ...SALES_API, '/api/kitchen-week']
 }
 // Writes a non-owner may make: the "Sync now" button in the page header (not for the Sous Chef,
 // 2026-11-09), and /api/view-as, whose handler itself only honors a real owner.

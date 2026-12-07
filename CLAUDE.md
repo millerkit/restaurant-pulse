@@ -116,7 +116,10 @@ Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends
   `floor` (Floor Manager, 2026-11-17) = exactly the kitchen view (Summary, Kitchen Nights) with FOH Hours
   (`/foh-hours`) in place of Kitchen Hours & Cost; no Sync now.
   `beverage` (Beverage Director, Katie, 2026-12-07, migration 0031) = the Floor Manager's Home pages (Summary,
-  Kitchen Nights) without FOH Hours; no dollars, no Sync now.
+  Kitchen Nights) without FOH Hours; no Sync now.
+  **Sales pages for everyone (Kit, 2026-12-07)**: kitchen, floor and beverage also see Covers & Spend, Seasonal Trends and
+  Daily Results' sales view (`SALES_PAGES`/`SALES_API`); its profit view (`/api/nightly-margin`, reveals an average wage
+  rate) stays owner/GM only, and `/api/pl` still blanks P&L totals and cost targets for non-owners.
   Owner pay is merged or zeroed server-side for non-owners. Owners can "Preview as" GM/Sous Chef/Floor Manager/Beverage Director
   (downgrade-only cookie). An unknown verified email is refused until added in Settings › People & Access.
 
@@ -316,14 +319,15 @@ and "closed for X" sentences were dropped; the strip shows a holiday or event na
 (`server/utils/home-summary.ts`): each finding is a fact with a tone, a size and the **roles allowed to see it, filtered
 before any sentence or headline is built**. Kit's decisions: the softer tone for everyone, **good news first** (each
 section sorts good → neutral → concern, main facts before details); the GM sees profit (same figure as the owner: owner
-pay is folded into labor for non-owners, never removed); the Sous Chef sees guests and the last closed month's food
-cost % (5010+5220 over all food sales, vs. plan, else the month before), never dollars. Profit and cost % only for a
+pay is folded into labor for non-owners, never removed); since 2026-12-07 the Sous Chef, Floor Manager and Beverage
+Director see the same sales facts as the GM (sales vs. goal, spend, month pace) but no profit or cost % vs. targets, only the last
+closed month's food cost % (5010+5220 over all food sales, vs. plan, else the month before). Profit and cost % only for a
 closed, fully synced month. Booking sentences only from a fresh OpenTable upload. Owner's reserve figures come from
 calling the Cash & Loans handler directly. Stale Toast/QBO data adds a "Data note" and drops the affected sentences.
 This week is judged against the same nights' goals (sales) and each weekday's expected guests, not the past four weeks.
-**Sales first** (Kit, 2026-11-19): for owner/GM a week's headline leads with dine-in sales vs. goal. On or above goal, all is
+**Sales first** (Kit, 2026-11-19): a week's headline leads with dine-in sales vs. goal. On or above goal, all is
 good: guest-count/spend/quiet-night concerns (`salesSide` facts) become a plain count or are dropped. Short of goal, the
-headline explains why ("…, with guest counts 14% behind expected and lower spend per guest"). Kitchen/Floor keep the guests-based headline.
+headline explains why ("…, with guest counts 14% behind expected and lower spend per guest").
 
 ## FOH Hours (Team › FOH Hours, `/foh-hours`) — built 2026-11-17
 

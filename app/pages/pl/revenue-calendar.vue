@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
 import { MONTH_NAMES } from '~/composables/useBudgetData'
+import { roleCanCallApi } from '#shared/utils/access'
 
 useHead({ title: `${site.restaurantName} — Daily Results` })
 
 const { data, pending, error, refresh } = await useFetch('/api/pl', { lazy: true })
-const { data: marginData, pending: marginPending, error: marginError, refresh: refreshMargin } = await useFetch('/api/nightly-margin', { lazy: true })
+// The profit view (estimated wage rate and fixed labor) is owner/GM only; other roles see sales only.
+const { role } = useMe()
+const canSeeProfit = computed(() => roleCanCallApi(role.value, '/api/nightly-margin', 'GET'))
+const { data: marginData, pending: marginPending, error: marginError, refresh: refreshMargin } = await useFetch('/api/nightly-margin', { lazy: true, immediate: canSeeProfit.value })
 
 type Period = 'month' | 'year'
 const PERIOD_LABEL: Record<Period, string> = { month: 'month', year: 'year' }
@@ -299,7 +303,7 @@ function setTooltipEl(el: unknown) {
 }
 function refreshBoth() {
   refresh()
-  refreshMargin()
+  if (canSeeProfit.value) refreshMargin()
 }
 </script>
 
@@ -323,7 +327,7 @@ function refreshBoth() {
         @synced="refreshBoth()"
       />
 
-      <div class="drilldown-toggle-bar">
+      <div v-if="canSeeProfit" class="drilldown-toggle-bar">
         <div class="drilldown-toggle-label">View</div>
         <div class="period-tabs">
           <span :class="['period-tab', view === 'revenue' && 'active']" @click="view = 'revenue'">Sales</span>
