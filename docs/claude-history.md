@@ -7003,3 +7003,13 @@ Same pull, for reference (average guests a night, Tue/Wed/Thu/Fri/Sat/Sun): Bar 
   `pre-dr-capacity-2026-12-07T16-06-37-678Z.sqlite` taken first). Again no forecast or budget figure moved. A sync at
   16:04 between the two changes re-priced 72 labor lines (2 hours figures updated), lifting 2027 net income from
   $37,432 to $38,514; unrelated to capacity.
+
+## 2026-12-07 — Beverage Director role
+
+Kit asked for access for Katie, the Beverage Director: the Floor Manager's basic Home access, but not Team › FOH Hours.
+Added a `beverage` role (`shared/utils/access.ts`): pages `/` and `/kitchen-week`; APIs the common set plus
+`/api/kitchen-week`; only write is `/api/view-as`. On Home › Summary she gets the same facts as the Sous Chef and Floor
+Manager (`GUESTS_ONLY` in `server/utils/home-summary.ts`: guest counts, last month's food cost %, no dollars). Migration
+0031 rebuilds `user_roles` to allow the new value (same pattern as 0024). Settings › People & Access lists the role and
+has a "Preview as Beverage Director" button. Katie's email must be set to this role in People & Access (and be on the
+Cloudflare Access allow-list) after deploy. Typecheck error count unchanged (259).

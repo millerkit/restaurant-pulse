@@ -115,7 +115,9 @@ Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends
   Kitchen Nights (`/kitchen-week`, covers only) and Kitchen Hours & Cost as percentages/hours only;
   `floor` (Floor Manager, 2026-11-17) = exactly the kitchen view (Summary, Kitchen Nights) with FOH Hours
   (`/foh-hours`) in place of Kitchen Hours & Cost; no Sync now.
-  Owner pay is merged or zeroed server-side for non-owners. Owners can "Preview as" GM/Sous Chef/Floor Manager
+  `beverage` (Beverage Director, Katie, 2026-12-07, migration 0031) = the Floor Manager's Home pages (Summary,
+  Kitchen Nights) without FOH Hours; no dollars, no Sync now.
+  Owner pay is merged or zeroed server-side for non-owners. Owners can "Preview as" GM/Sous Chef/Floor Manager/Beverage Director
   (downgrade-only cookie). An unknown verified email is refused until added in Settings › People & Access.
 
 ## Data sources and sync

@@ -14,6 +14,8 @@
 //             sales per server (Toast's Employee productivity figures): Kit decided the GM and the Floor
 //             Manager both see those dollars, so /api/foh-hours is the one dollar-carrying route floor may
 //             call. Not allowed on /api/dashboard, /api/kitchen-labor or anything with pay.
+//   beverage - the Beverage Director (Katie, 2026-12-07): the Floor Manager's Home pages (Summary,
+//             This Week for the kitchen) without FOH Hours. Covers only, no dollars.
 //   kitchen - read-only: This Week for the kitchen (covers and bookings only, /kitchen-week) and
 //             Kitchen Hours & Cost, percentages and hours only (forced server-side, see
 //             server/api/kitchen-labor.get.ts). Kitchen is deliberately NOT allowed on
@@ -21,19 +23,21 @@
 //             revenue); /api/kitchen-week selects only covers, so there is nothing to redact.
 // Default deny: anything not listed here is owner-only.
 
-export type Role = 'owner' | 'gm' | 'kitchen' | 'floor'
-export const ROLES: Role[] = ['owner', 'gm', 'kitchen', 'floor']
+export type Role = 'owner' | 'gm' | 'kitchen' | 'floor' | 'beverage'
+export const ROLES: Role[] = ['owner', 'gm', 'kitchen', 'floor', 'beverage']
 export const ROLE_LABELS: Record<Role, string> = {
   owner: 'Owner (everything)',
   gm: 'General Manager',
   kitchen: 'Kitchen (Sous Chef)',
-  floor: 'Floor Manager'
+  floor: 'Floor Manager',
+  beverage: 'Beverage Director'
 }
 
 const PAGES: Record<Exclude<Role, 'owner'>, string[]> = {
   gm: ['/', '/this-week', '/pl/revenue-calendar', '/capacity', '/historical', '/kitchen-labor', '/foh-hours', '/budget'],
   kitchen: ['/', '/kitchen-week', '/kitchen-labor'],
-  floor: ['/', '/kitchen-week', '/foh-hours']
+  floor: ['/', '/kitchen-week', '/foh-hours'],
+  beverage: ['/', '/kitchen-week']
 }
 
 // Read-only API prefixes (matched exactly or as a path prefix). Anything with a
@@ -48,14 +52,16 @@ const API_GET: Record<Exclude<Role, 'owner'>, string[]> = {
     '/api/budget/targets', '/api/budget/actuals', '/api/budget/overspending-detail'
   ],
   kitchen: [...COMMON_GET, '/api/kitchen-labor', '/api/kitchen-week'],
-  floor: [...COMMON_GET, '/api/kitchen-week', '/api/foh-hours']
+  floor: [...COMMON_GET, '/api/kitchen-week', '/api/foh-hours'],
+  beverage: [...COMMON_GET, '/api/kitchen-week']
 }
 // Writes a non-owner may make: the "Sync now" button in the page header (not for the Sous Chef,
 // 2026-11-09), and /api/view-as, whose handler itself only honors a real owner.
 const API_WRITES: Record<Exclude<Role, 'owner'>, string[]> = {
   gm: ['/api/qbo/sync', '/api/view-as'],
   kitchen: ['/api/view-as'],
-  floor: ['/api/view-as']
+  floor: ['/api/view-as'],
+  beverage: ['/api/view-as']
 }
 
 function norm(p: string) {

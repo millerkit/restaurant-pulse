@@ -21,7 +21,7 @@ type Payload = {
   sections: { key: string, title: string, link: { to: string, label: string } | null, stats: Stat[], items: Item[] }[]
   note: { body: string, updatedAt: string, updatedBy: string | null } | null
   canEditNote: boolean
-  role: 'owner' | 'gm' | 'kitchen' | 'floor'
+  role: 'owner' | 'gm' | 'kitchen' | 'floor' | 'beverage'
 }
 // Dev only: ?asOf=YYYY-MM-DD is passed through (the route ignores it in production).
 const route = useRoute()

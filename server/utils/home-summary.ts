@@ -100,9 +100,9 @@ export type CashInputs = {
   giftCards: { startDate: string, sold: number, net: number } | null
 }
 
-const ALL: Role[] = ['owner', 'gm', 'kitchen', 'floor']
+const ALL: Role[] = ['owner', 'gm', 'kitchen', 'floor', 'beverage']
 // Roles that never see dollars and share the Sous Chef's view: guest counts and food cost %, no dollars.
-const GUESTS_ONLY: Role[] = ['kitchen', 'floor']
+const GUESTS_ONLY: Role[] = ['kitchen', 'floor', 'beverage']
 const MONEY: Role[] = ['owner', 'gm']
 const OWNER: Role[] = ['owner']
 
