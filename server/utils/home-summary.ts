@@ -648,7 +648,7 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
   const link = (to: string, label: string) => (roleCanViewPage(role, to) ? { to, label } : null)
   const sectionDefs: { key: SectionKey, title: string, link: { to: string, label: string } | null }[] = [
     { key: 'month', title: `${monthName} so far`, link: link('/budget', 'Budget Check') },
-    { key: 'ahead', title: 'Looking ahead', link: guestsOnly ? link('/kitchen-week', 'Next 7 nights') : link('/this-week', 'Next 7 nights') },
+    { key: 'ahead', title: 'Looking ahead', link: guestsOnly ? link('/kitchen-week', 'Next 7 nights') : link('/this-week', 'Next 2 weeks') },
     { key: 'lastmonth', title: `${prevName} results`, link: link('/pl', 'Profit & Loss') },
     { key: 'cash', title: 'Cash and loans', link: link('/cashflow', 'Cash & Loans') }
   ]

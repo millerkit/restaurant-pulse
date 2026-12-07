@@ -253,47 +253,9 @@ async function saveNote() {
 .headline { font-size: 17px; line-height: 1.4; font-weight: 600; color: var(--ink); margin: 0 0 16px; text-wrap: pretty; }
 .headline.lead { font-size: 21px; letter-spacing: -0.01em; }
 
-/* The two weeks are panels: this week is the live one (a blue wash, "In progress"), last week sits quieter
-   on the warm grey (a "Complete" tag). The words carry the difference too, never the tint alone. */
-.week-panel { border-radius: 20px; padding: 18px 20px 16px; border: 1px solid var(--hair); }
-.week-panel.current {
-  background:
-    linear-gradient(160deg, color-mix(in srgb, var(--accent) 13%, transparent) 0%, color-mix(in srgb, var(--accent) 4%, transparent) 55%, transparent 100%),
-    var(--surface);
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--hair));
-  box-shadow: var(--card-shadow);
-}
-.week-panel.past { background: var(--surface-alt); }
 .week-panel.past .headline { font-size: 17px; }
-.week-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* Panels, pills and stat tiles are shared (app/assets/css/main.css); page-specific touches below. */
 .week-panel.current .week-title h2 { color: var(--accent-text); }
-.week-pill {
-  display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
-  padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink-2);
-}
-.week-pill.live { background: var(--accent); color: white; }
-.live-dot { width: 7px; height: 7px; border-radius: 50%; background: white; animation: pulse 2s ease-in-out infinite; }
-@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
-
-/* Key numbers */
-.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
-.stat {
-  position: relative; overflow: hidden;
-  background: var(--surface); border: 1px solid var(--hair); border-radius: 14px;
-  padding: 12px 14px 11px 16px; display: flex; flex-direction: column; gap: 3px; min-width: 0;
-  box-shadow: 0 1px 2px rgba(11,11,11,0.04);
-}
-/* A tone bar down the tile's left edge; the ✓ ▲ ▼ ⚠ mark in the note says the same thing in words. */
-.stat::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--hair); }
-.stat.good::before { background: var(--good); }
-.stat.concern::before { background: var(--warning); }
-.stat-label { font-size: 12px; font-weight: 600; color: var(--ink-3); }
-.stat-value { font-size: 26px; font-weight: 750; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.15; letter-spacing: -0.01em; }
-.stat-note { font-size: 12.5px; color: var(--ink-2); line-height: 1.35; }
-.stat-mark { font-weight: 700; margin-right: 4px; }
-.stat.good .stat-mark { color: var(--good-text); }
-.stat.concern .stat-mark { color: var(--warning-text); }
 
 /* Night strip: each night tinted by how it went, always with its ▲ ▼ ✓ mark. */
 .nights { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
@@ -336,15 +298,11 @@ async function saveNote() {
 .item.good .mark { color: var(--good-text); }
 .item.neutral .mark { color: var(--ink-3); }
 .item.concern .mark { color: var(--warning-text); }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .footnote { font-size: 12px; color: var(--ink-3); margin: 28px 0 0; line-height: 1.5; }
 @media (max-width: 760px) {
   .nights { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .headline.lead { font-size: 18px; }
-  .week-panel { padding: 14px 14px 12px; border-radius: 16px; }
-  .stat-value { font-size: 22px; }
   .item { font-size: 14.5px; }
 }
 </style>

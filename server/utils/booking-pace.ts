@@ -1,4 +1,4 @@
-// "Next 7 nights" booking pace (added 2026-11-05), used by the Dashboard panel
+// Upcoming nights' booking pace (added 2026-11-05; 14 nights on Nights since 2026-12-07), used by the Dashboard panel
 // (server/api/booking-pace.get.ts) and the Revenue tab's night-by-night projection
 // (server/api/revenue-projection.get.ts). See
 // CLAUDE.md's "Booking pace: next 7 nights" section for the backtest behind
@@ -20,6 +20,7 @@ import { MIN_COVERS_FOR_OPEN_DAY } from './core-revenue'
 
 const RESTAURANT_TIME_ZONE = 'America/New_York'
 const NIGHTS_SHOWN = 7
+const MAX_NIGHTS_SHOWN = 21
 const ESTIMATE_MAX_DAYS_OUT = 3
 const SAME_WEEKDAY_HISTORY = 6
 const FIT_NIGHTS = 60
@@ -44,11 +45,17 @@ function daysBetween(a: string, b: string) {
 const dow = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay()
 const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length
 
-export function computeBookingPace(db: Database.Database) {
-  let latest: { importedAt: string, dateFrom: string, dateTo: string } | undefined
+type Import = { importedAt: string, dateFrom: string, dateTo: string }
+
+// `nights`: how many upcoming operating nights to return (7 by default; the Nights page asks for 14).
+export function computeBookingPace(db: Database.Database, opts: { nights?: number } = {}) {
+  const nightsShown = Math.min(MAX_NIGHTS_SHOWN, Math.max(1, Math.round(opts.nights ?? NIGHTS_SHOWN)))
+  let latest: Import | undefined
+  let imports: Import[]
   let rows: Res[]
   try {
-    latest = db.prepare('SELECT imported_at AS importedAt, date_from AS dateFrom, date_to AS dateTo FROM reservation_imports ORDER BY id DESC LIMIT 1').get() as typeof latest
+    imports = db.prepare('SELECT imported_at AS importedAt, date_from AS dateFrom, date_to AS dateTo FROM reservation_imports ORDER BY id').all() as Import[]
+    latest = imports[imports.length - 1]
     rows = db.prepare(`
       SELECT visit_date AS visitDate, size, created_at AS createdAt, canceled_at AS canceledAt, status
       FROM reservations WHERE COALESCE(source, '') <> 'Walk-in'
@@ -81,11 +88,22 @@ export function computeBookingPace(db: Database.Database) {
     return total
   }
 
-  // Past open nights with real Toast covers, at least a full day before the snapshot.
-  const toastRows = db.prepare('SELECT date, covers FROM daily_toast_metrics WHERE date >= ? AND date < ? AND covers >= ? ORDER BY date')
-    .all(latest.dateFrom, snap.date, MIN_COVERS_FOR_OPEN_DAY) as { date: string, covers: number }[]
+  // Past open nights with real Toast covers, at least a full day before the snapshot. Each upload
+  // replaces its visit-date range, so a night's rows come from the newest upload covering it; the
+  // night counts as history only if that upload was made after the night (its book is final).
+  // Until 2026-12-07 history was limited to the latest upload's range, which (exports starting
+  // ~2 weeks back) left fewer than 3 same-weekday nights and blanked every "usually" figure.
+  function finalBook(night: string) {
+    for (let i = imports.length - 1; i >= 0; i--) {
+      const imp = imports[i]!
+      if (night >= imp.dateFrom && night <= imp.dateTo) return localParts(new Date(imp.importedAt)).date > night
+    }
+    return false
+  }
+  const toastRows = db.prepare('SELECT date, covers FROM daily_toast_metrics WHERE date < ? AND covers >= ? ORDER BY date')
+    .all(snap.date, MIN_COVERS_FOR_OPEN_DAY) as { date: string, covers: number }[]
   const covers = new Map(toastRows.map(r => [r.date, r.covers]))
-  const pastNights = toastRows.map(r => r.date).filter(d => byNight.has(d))
+  const pastNights = toastRows.map(r => r.date).filter(d => byNight.has(d) && finalBook(d))
 
   function sameWeekdayBefore(night: string, before: string) {
     return pastNights.filter(h => h < before && dow(h) === dow(night)).slice(-SAME_WEEKDAY_HISTORY)
@@ -119,7 +137,7 @@ export function computeBookingPace(db: Database.Database) {
   }
 
   const nights: string[] = []
-  for (let d = today; nights.length < NIGHTS_SHOWN; d = addDays(d, 1)) {
+  for (let d = today; nights.length < nightsShown; d = addDays(d, 1)) {
     if (dow(d) !== 1) nights.push(d) // closed Mondays
   }
 

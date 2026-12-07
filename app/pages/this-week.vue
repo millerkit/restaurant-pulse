@@ -1,409 +1,371 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
-import { paceStatus } from '~/composables/useBudgetData'
 
+// Home › Nights (route /this-week): night by night. Last night, then this week, next week and last
+// week as panels with the same look as Summary (shared styles in main.css): the live week on the blue
+// wash, the week to come open with a dashed edge, the finished week on the warm grey. Past nights
+// show sales vs. their goal; nights to come show their goal and OpenTable bookings vs. the usual pace.
+// "This week" is the week of the next night to come, so once Sunday is synced the page has moved on
+// (Kit, 2026-12-07). Month/year money lives on Budget Check; Summary has the sentences.
 useHead({ title: `${site.restaurantName} — Nights` })
 
 const { isOwner } = useMe()
-const { data, pending, error, refresh } = await useFetch('/api/dashboard', { lazy: true })
+// Dev only: ?asOf=YYYY-MM-DD shows the page as if that night were the last one synced (the route ignores it in production).
+const route = useRoute()
+const devAsOf = import.meta.dev && typeof route.query.asOf === 'string' ? route.query.asOf : null
+const { data, pending, error, refresh } = await useFetch('/api/dashboard', { lazy: true, query: devAsOf ? { asOf: devAsOf } : {} })
 
-// Next 7 nights booking pace (server/api/booking-pace.get.ts). Fetched apart from
-// the Dashboard data so a missing reservations table can't break the rest of the page.
 type PaceNight = {
   date: string, daysOut: number, inUpload: boolean, booked: number | null, typicalBooked: number | null,
   weekdayAvgCovers: number | null, historyNights: number, pace: number | null, estimate: number | null,
   special: { kind: 'buyout' | 'closed' | 'offsite' | 'event' | 'catering', expectedRevenue: number, note: string | null } | null
 }
-// A dated special night (entered on the Revenue tab) replaces the pace chip/estimate.
-function specialChip(n: PaceNight): { cls: string, label: string } | null {
-  if (!n.special) return null
-  const amount = n.special.expectedRevenue > 0 ? ` · $${Math.round(n.special.expectedRevenue).toLocaleString()}` : ''
-  switch (n.special.kind) {
-    case 'buyout': return { cls: 'event', label: `★ Buyout${amount}` }
-    case 'event': return { cls: 'event', label: `★ Event night${amount}` }
-    case 'offsite': return { cls: 'neutral', label: '◦ Off-site event — no dinner service' }
-    case 'catering': return { cls: 'event', label: '★ Catering' }
-    default: return { cls: 'neutral', label: '◦ Closed' }
-  }
-}
 type BookingPace =
   | { available: false, reason: string }
   | { available: true, snapshotDate: string, snapshotTime: string, uploadedThrough: string, staleDays: number,
       staleAfterDays: number, estimateMaxDaysOut: number, nights: PaceNight[] }
-const { data: bookingPace } = await useFetch<BookingPace>('/api/booking-pace', { lazy: true })
+// Fetched apart from the dashboard so a missing reservations table can't break the rest of the page.
+const { data: bookingPace } = await useFetch<BookingPace>('/api/booking-pace', { lazy: true, query: { nights: 14 } })
+const paceByDate = computed(() => new Map(bookingPace.value?.available ? bookingPace.value.nights.map(n => [n.date, n]) : []))
 
-// Pace = booked now / typical booked at this distance out for the weekday.
-// Icon + label on every chip, never color alone.
-function paceChip(n: PaceNight): { cls: string, label: string } | null {
-  if (n.booked == null) return null
-  if (n.booked === 0 && (n.typicalBooked ?? 0) >= 10) return { cls: 'warning', label: '⚠ No bookings — closed?' }
-  if (n.pace == null) return null
-  if (n.pace >= 1.1) return { cls: 'good', label: '▲ Ahead of pace' }
-  if (n.pace >= 0.9) return { cls: 'good', label: '✓ On pace' }
-  if (n.pace >= 0.75) return { cls: 'warning', label: '▼ Behind pace' }
-  return { cls: 'serious', label: '▼ Well behind pace' }
+// ---- dates (ISO strings, formatted in UTC so a browser west of UTC doesn't roll back a day) ----
+const parseIso = (s: string) => new Date(`${s}T00:00:00Z`)
+const fmt = (s: string, o: Intl.DateTimeFormatOptions) => parseIso(s).toLocaleDateString('en-US', { ...o, timeZone: 'UTC' })
+const weekdayDate = (s: string) => fmt(s, { weekday: 'short', month: 'short', day: 'numeric' })
+const monthDay = (s: string) => fmt(s, { month: 'short', day: 'numeric' })
+function addDays(iso: string, n: number) {
+  const d = parseIso(iso)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+const today = devAsOf ? addDays(devAsOf, 1) : new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date())
+function weekRange(days: { date: string }[]) {
+  const a = days[0]!.date, b = days[days.length - 1]!.date
+  return a.slice(5, 7) === b.slice(5, 7) ? `${monthDay(a)} – ${parseIso(b).getUTCDate()}` : `${monthDay(a)} – ${monthDay(b)}`
 }
 function formatSnapshot(date: string, time: string) {
   const [h = 0, m = 0] = time.split(':').map(Number)
-  const t = `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`
-  return `${formatWeekdayDate(date)}, ${t}`
+  return `${weekdayDate(date)}, ${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`
 }
 
-// ---- date/time formatting (all daily_line_items dates are UTC-anchored
-// ISO strings, e.g. '2026-07-27' — parsed/formatted in UTC throughout so a
-// browser west of UTC doesn't roll the displayed date back a day) --------
-function parseIsoDate(s: string) {
-  return new Date(`${s}T00:00:00Z`)
-}
-function formatLongDate(s: string) {
-  return parseIsoDate(s).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-}
-function formatWeekdayDate(s: string, includeYear = false) {
-  const d = parseIsoDate(s)
-  const weekday = d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })
-  const month = d.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })
-  return `${weekday}, ${month} ${d.getUTCDate()}${includeYear ? ` ${d.getUTCFullYear()}` : ''}`
-}
-const paceLabel = (status: string) => status === 'good' ? 'Ahead of pace' : 'Behind pace'
+const money = (n: number) => `$${Math.round(n).toLocaleString()}`
+const moneyK = (n: number) => Math.abs(n) >= 10000 ? `$${(n / 1000).toFixed(1).replace(/\.0$/, '')}K` : money(n)
+const pctOff = (actual: number, target: number) => Math.round((actual / target - 1) * 100)
 
-// ---- last night: still needed for Sales / Labor Hour, moved lower on the
-// page 2026-08-19 when Net Income / Last Night vs. History / Covers / Avg
-// Check were replaced by the Weekly Performance section below. ------------
-const lastNightRevenue = computed(() => data.value?.lastNight.revenue ?? 0)
-
-// Toast POS metrics (covers, labor hours) — real data as of the nightly
-// sync's Toast step (server/utils/toast-metrics-sync.ts), null if last
-// night's date hasn't synced yet (Toast not configured, or the sync ran
-// before it was). Revenue still comes from QBO, not Toast, matching how
-// this app treats Toast as a guest-count/labor-hours source only, not a
-// second revenue feed.
-const toastSynced = computed(() => data.value?.toast != null)
-const lastNightLaborHours = computed(() => data.value?.toast?.laborHours ?? null)
-const salesPerLaborHour = computed(() => lastNightLaborHours.value ? lastNightRevenue.value / lastNightLaborHours.value : null)
-
-// ---- Weekly Performance: day-specific targets scaled from a single
-// editable weekly benchmark by the real weekday revenue pattern — see
-// server/api/dashboard.get.ts's weeklyTargets computation. Added 2026-08-19,
-// replacing the old Net Income / Last Night vs. History / Covers / Avg
-// Check cards at the user's request.
-const weeklyTargets = computed(() => data.value?.weeklyTargets ?? null)
-
-function dayStatus(d: { hasHappened: boolean, eventNight: boolean, dollarTarget: number | null, actualRevenue: number | null }): string | null {
-  if (!d.hasHappened || d.eventNight || d.dollarTarget == null || !(d.dollarTarget > 0) || d.actualRevenue == null) return null
-  return paceStatus((d.actualRevenue / d.dollarTarget) * 100, 100, 'higher-is-better')
+type Tone = 'good' | 'concern' | 'neutral'
+type Stat = { label: string, value: string, note?: string, mark?: string, tone: Tone }
+// Actual vs. a target as a tile note: ✓ at or above, ▼ below (never color alone).
+function vsTarget(actual: number, target: number | null | undefined, noun: string): Pick<Stat, 'note' | 'mark' | 'tone'> {
+  if (!target || !(target > 0)) return { tone: 'neutral' }
+  const p = pctOff(actual, target)
+  if (p >= 0) return { tone: 'good', mark: '✓', note: `${p > 0 ? `${p}% over` : 'right on'} ${noun}` }
+  return { tone: 'concern', mark: '▼', note: `${-p}% under ${noun}` }
 }
-function dayStatusLabel(status: string | null): string {
-  if (status === null) return 'No data yet'
-  return status === 'good' ? 'Hit target' : 'Below target'
+
+const MIN_TYPICAL_FOR_CHIP = 5
+// ---- booking pace: booked now ÷ typically booked at this distance out for the weekday ----
+function paceMark(ratio: number | null): { mark: string, label: string, tone: Tone, cls: string } | null {
+  if (ratio == null) return null
+  if (ratio >= 1.1) return { mark: '▲', label: 'Ahead', tone: 'good', cls: 'good' }
+  if (ratio >= 0.9) return { mark: '✓', label: 'On pace', tone: 'good', cls: 'good' }
+  if (ratio >= 0.75) return { mark: '▼', label: 'Behind', tone: 'concern', cls: 'warning' }
+  return { mark: '▼', label: 'Well behind', tone: 'concern', cls: 'serious' }
 }
-const eventNightsThisWeek = computed(() => weeklyTargets.value?.thisWeek.days.filter(d => d.eventNight) ?? [])
-const weekToDateStatus = computed(() => {
-  const wt = weeklyTargets.value
-  if (!wt || !wt.benchmarkAmount || !(wt.thisWeek.toDate.targetRevenue > 0)) return null
-  return paceStatus((wt.thisWeek.toDate.actualRevenue / wt.thisWeek.toDate.targetRevenue) * 100, 100, 'higher-is-better')
+function specialChip(n: PaceNight): { cls: string, label: string } | null {
+  if (!n.special) return null
+  const amount = n.special.expectedRevenue > 0 ? ` · ${moneyK(n.special.expectedRevenue)}` : ''
+  switch (n.special.kind) {
+    case 'buyout': return { cls: 'event', label: `★ Buyout${amount}` }
+    case 'event': return { cls: 'event', label: `★ Event${amount}` }
+    case 'offsite': return { cls: 'neutral', label: '◦ Off-site, no dinner' }
+    case 'catering': return { cls: 'event', label: '★ Catering' }
+    default: return { cls: 'neutral', label: '◦ Closed' }
+  }
+}
+
+// ---- weeks ----
+type Day = {
+  date: string, hasHappened: boolean, eventNight: boolean, eventRevenue: number,
+  actualRevenue: number | null, actualCovers: number | null, dollarTarget: number | null, coversTarget: number | null
+}
+type WeekData = { days: Day[], toDate: { actualRevenue: number, eventRevenue: number, targetRevenue: number, actualCovers: number, targetCovers: number }, fullWeekTarget: number }
+
+function bookingStat(days: Day[]): Stat | null {
+  let booked = 0, typical = 0, nights = 0
+  for (const d of days) {
+    const p = paceByDate.value.get(d.date)
+    if (d.hasHappened || !p || p.special || p.booked == null || p.typicalBooked == null) continue
+    booked += p.booked; typical += p.typicalBooked; nights++
+  }
+  if (!nights) return null
+  const pm = paceMark(typical > 0 ? booked / typical : null)
+  return {
+    label: `Booked so far (${nights} night${nights === 1 ? '' : 's'})`,
+    value: booked.toLocaleString(),
+    tone: pm?.tone ?? 'neutral',
+    mark: pm?.mark,
+    note: `${pm ? `${pm.label}, ` : ''}usually ${typical.toLocaleString()} by now`
+  }
+}
+
+type Panel = { key: string, kind: 'current' | 'future' | 'past', title: string, pill: string, week: WeekData, stats: Stat[] }
+const panels = computed<Panel[]>(() => {
+  const wt = data.value?.weeklyTargets
+  if (!wt) return []
+  const out: Panel[] = []
+  const goal = (w: WeekData) => wt.benchmarkAmount ? w.fullWeekTarget : null
+
+  // This week: sales and guests so far (once a night of it is in), plus bookings for the nights left.
+  const tw = wt.thisWeek as WeekData
+  const started = tw.days.some(d => d.hasHappened)
+  const twStats: Stat[] = []
+  if (started) {
+    twStats.push({ label: 'Dine-in sales so far', value: moneyK(tw.toDate.actualRevenue), ...vsTarget(tw.toDate.actualRevenue, wt.benchmarkAmount ? tw.toDate.targetRevenue : null, 'goal so far') })
+    if (tw.toDate.actualCovers > 0) twStats.push({ label: 'Guests so far', value: tw.toDate.actualCovers.toLocaleString(), ...vsTarget(tw.toDate.actualCovers, tw.toDate.targetCovers, 'expected') })
+  }
+  const twBook = bookingStat(tw.days)
+  if (twBook) twStats.push(twBook)
+  const twGoal = goal(tw)
+  if (twGoal) twStats.push({ label: 'Week goal', value: moneyK(twGoal), tone: 'neutral', note: 'Dine-in sales, Tue–Sun' })
+  out.push({ key: 'this', kind: 'current', title: `This week · ${weekRange(tw.days)}`, pill: started ? 'In progress' : 'Starts Tuesday', week: tw, stats: twStats })
+
+  // Next week: its goal and how the book looks.
+  const nw = wt.nextWeek as WeekData
+  const nwStats: Stat[] = []
+  const nwBook = bookingStat(nw.days)
+  if (nwBook) nwStats.push(nwBook)
+  const nwGoal = goal(nw)
+  if (nwGoal) nwStats.push({ label: 'Week goal', value: moneyK(nwGoal), tone: 'neutral', note: 'Dine-in sales, Tue–Sun' })
+  out.push({ key: 'next', kind: 'future', title: `Next week · ${weekRange(nw.days)}`, pill: 'Coming up', week: nw, stats: nwStats })
+
+  // Last week: how it finished.
+  const lw = wt.lastWeek as WeekData
+  const lwStats: Stat[] = [{ label: 'Dine-in sales', value: moneyK(lw.toDate.actualRevenue), ...vsTarget(lw.toDate.actualRevenue, goal(lw), 'goal') }]
+  if (lw.toDate.actualCovers > 0) lwStats.push({ label: 'Guests', value: lw.toDate.actualCovers.toLocaleString(), ...vsTarget(lw.toDate.actualCovers, lw.toDate.targetCovers, 'expected') })
+  if (lw.toDate.actualCovers > 0) lwStats.push({ label: 'Spend per guest', value: `$${Math.round(lw.toDate.actualRevenue / lw.toDate.actualCovers)}`, tone: 'neutral', note: wt.avgSpendPerCover ? `typical $${Math.round(wt.avgSpendPerCover)}` : undefined })
+  out.push({ key: 'last', kind: 'past', title: `Last week · ${weekRange(lw.days)}`, pill: 'Complete', week: lw, stats: lwStats })
+  return out
 })
 
-// The weekly goal itself is edited in Settings › Targets & Alert Levels (moved 2026-11-08).
+// ---- one night tile ----
+type Tile = {
+  date: string, day: string, dateLabel: string, tag: string | null,
+  cls: string, value: string, valueCls?: string, mark?: string, line?: string,
+  chip?: { cls: string, label: string }, subs: string[]
+}
+function tileFor(d: Day): Tile {
+  const base = {
+    date: d.date,
+    day: fmt(d.date, { weekday: 'short' }),
+    dateLabel: monthDay(d.date),
+    tag: d.date === today ? 'Tonight' : d.date === addDays(today, 1) ? 'Tomorrow' : null,
+    subs: [] as string[]
+  }
+  const goalLine = d.dollarTarget != null ? `Goal ${money(d.dollarTarget)}${d.coversTarget != null ? ` · ${d.coversTarget} guests` : ''}` : null
+  if (d.hasHappened) {
+    const guests = d.actualCovers != null ? `${d.actualCovers} guests` : null
+    if (d.eventNight) {
+      return { ...base, cls: 'is-event', value: money(d.eventRevenue + (d.actualRevenue ?? 0)), chip: { cls: 'event', label: '★ Event night' }, subs: [guests].filter(Boolean) as string[] }
+    }
+    if (d.actualRevenue == null && d.actualCovers == null) return { ...base, cls: 'is-neutral', value: '—', subs: ['No sales synced'] }
+    const vs = vsTarget(d.actualRevenue ?? 0, d.dollarTarget, 'goal')
+    return {
+      ...base,
+      cls: vs.tone === 'good' ? 'is-good' : vs.tone === 'concern' ? 'is-warning' : 'is-neutral',
+      value: money(d.actualRevenue ?? 0),
+      mark: vs.mark,
+      line: vs.note,
+      valueCls: vs.tone,
+      subs: [[guests, d.dollarTarget != null ? `goal ${money(d.dollarTarget)}` : null].filter(Boolean).join(' · ')].filter(Boolean)
+    }
+  }
+  if (d.date < today) return { ...base, cls: 'is-upcoming', value: '—', subs: ['Not synced yet'] }
+
+  const p = paceByDate.value.get(d.date)
+  const cls = base.tag === 'Tonight' ? 'is-upcoming tonight' : 'is-upcoming'
+  if (p?.special) {
+    return { ...base, cls, value: p.booked ? `${p.booked} booked` : '', chip: specialChip(p) ?? undefined, subs: [p.special.note].filter(Boolean) as string[] }
+  }
+  if (p?.booked != null) {
+    const noneBooked = p.booked === 0 && (p.typicalBooked ?? 0) >= 10
+    // A chip only once the weekday usually has a few on the book by now; 2 vs. "usually 1" is noise.
+    const pm = noneBooked || (p.typicalBooked ?? 0) < MIN_TYPICAL_FOR_CHIP ? null : paceMark(p.pace)
+    const subs: string[] = []
+    if (p.estimate != null) subs.push(`Expect ~${p.estimate} guests`)
+    if (goalLine) subs.push(goalLine)
+    return {
+      ...base, cls,
+      value: `${p.booked} booked`,
+      chip: noneBooked ? { cls: 'warning', label: '⚠ None booked' } : pm ? { cls: pm.cls, label: `${pm.mark} ${pm.label}` } : undefined,
+      line: p.typicalBooked != null ? `usually ${p.typicalBooked} by now` : undefined,
+      subs
+    }
+  }
+  return { ...base, cls, value: d.dollarTarget != null ? money(d.dollarTarget) : '—', valueCls: 'quiet', subs: [d.coversTarget != null ? `goal · ${d.coversTarget} guests` : 'goal'] }
+}
+
+// ---- last night (the latest synced night we were open) ----
+const lastNight = computed(() => {
+  const ln = data.value?.lastNight
+  const t = data.value?.toast
+  if (!ln) return null
+  const wt = data.value?.weeklyTargets
+  const day = [...(wt?.lastWeek.days ?? []), ...(wt?.thisWeek.days ?? [])].find(d => d.date === ln.date)
+  const stats: Stat[] = []
+  if (t) stats.push({ label: 'Guests', value: t.covers.toLocaleString(), ...vsTarget(t.covers, day?.eventNight ? null : ln.coversTarget, 'expected') })
+  if (day?.eventNight) stats.push({ label: 'Sales', value: money(ln.revenue ?? 0), tone: 'neutral', mark: '★', note: 'Event night' })
+  else if (ln.coreRevenue != null) stats.push({ label: 'Dine-in sales', value: money(ln.coreRevenue), ...vsTarget(ln.coreRevenue, wt?.benchmarkAmount ? ln.dollarTarget : null, 'goal') })
+  if (t) {
+    stats.push({ label: 'Labor hours', value: t.laborHours.toFixed(1), tone: 'neutral' })
+    if (t.laborHours > 0) stats.push({ label: 'Sales per labor hour', value: `$${((ln.revenue ?? 0) / t.laborHours).toFixed(0)}`, tone: 'neutral', note: `on ${money(ln.revenue ?? 0)} total sales` })
+  }
+  return { date: ln.date, stats, toastSynced: !!t }
+})
+
+const staleBooking = computed(() => bookingPace.value?.available && bookingPace.value.staleDays >= bookingPace.value.staleAfterDays ? bookingPace.value.staleDays : null)
 </script>
 
 <template>
   <div>
-    <div v-if="pending" class="state-note">Loading dashboard…</div>
-    <div v-else-if="error" class="drill-card">
-      <span class="chip critical">Couldn't load dashboard data</span>
-      <span class="quiet-note">{{ error.message }}</span>
+    <div v-if="pending && !data" class="state-note">Loading…</div>
+    <div v-else-if="error" class="note-card">
+      <span class="chip critical">Couldn't load this page</span>
+      <span class="quiet">{{ error.message }}</span>
     </div>
-    <div v-else-if="!data?.asOfDate" class="drill-card">
+    <div v-else-if="!data?.asOfDate" class="note-card">
       <span class="chip warning">No synced data yet</span>
-      <span class="quiet-note">Run a QuickBooks sync (POST /api/qbo/sync) to pull in P&amp;L data before this page has anything to show.</span>
     </div>
 
     <template v-else>
-      <PageHeader
-        page-name="Nights"
-        :description="`This week night by night, last night, and the next 7 nights · through ${formatLongDate(data.asOfDate)}`"
-        :as-of-label="formatWeekdayDate(data.asOfDate)"
-        @synced="refresh()"
-      />
+      <PageHeader page-name="Nights" description="Last night, this week and the next two weeks, night by night" :as-of-label="weekdayDate(data.asOfDate)" @synced="refresh()" />
 
-      <!-- Are we tracking toward a real weekly revenue goal, day by day? -->
-      <section v-if="weeklyTargets">
-        <div class="section-label">This Week's Targets — day-specific goals, scaled from your weekly revenue goal by the real weekday pattern</div>
+      <div class="nights-page">
+        <div v-if="staleBooking" class="notice">
+          <span class="chip warning">⚠ Bookings {{ staleBooking }} days old</span>
+          <span>Upload a fresh OpenTable export on <NuxtLink v-if="isOwner" to="/reservations">Reservations</NuxtLink><template v-else>Reservations</template>.</span>
+        </div>
 
-        <div class="hero-row single">
-          <div class="hero-card anchor">
-            <div class="hero-top">
-              <span class="period">{{ formatWeekdayDate(weeklyTargets.thisWeek.days[0].date) }} – {{ formatWeekdayDate(weeklyTargets.thisWeek.days[5].date) }}</span>
-              <span v-if="weekToDateStatus" :class="['chip', weekToDateStatus]">{{ paceLabel(weekToDateStatus) }}</span>
-              <span v-else class="chip warning">No goal set</span>
+        <!-- Last night -->
+        <section v-if="lastNight" class="week-panel last-night">
+          <div class="panel-head">
+            <div class="week-title">
+              <h2>{{ lastNight.date === data.asOfDate ? 'Last night' : 'Last night open' }} · {{ weekdayDate(lastNight.date) }}</h2>
             </div>
-            <div class="figure">${{ Math.round(weeklyTargets.thisWeek.toDate.actualRevenue).toLocaleString() }}</div>
-            <div class="caption">
-              Core dine-in revenue{{ eventNightsThisWeek.length ? ' + event nights' : '' }}, week-to-date
-              <template v-if="weeklyTargets.benchmarkAmount">— vs ${{ Math.round(weeklyTargets.thisWeek.toDate.targetRevenue).toLocaleString() }} expected by now this week (full week goal: ${{ Math.round(weeklyTargets.thisWeek.fullWeekTarget).toLocaleString() }})</template>
-              <template v-else>— set a weekly goal below to see a target here</template>
+          </div>
+          <div v-if="lastNight.stats.length" class="stats four">
+            <div v-for="st in lastNight.stats" :key="st.label" :class="['stat', st.tone]">
+              <span class="stat-label">{{ st.label }}</span>
+              <span class="stat-value">{{ st.value }}</span>
+              <span v-if="st.note" class="stat-note"><span v-if="st.mark" class="stat-mark" aria-hidden="true">{{ st.mark }}</span>{{ st.note }}</span>
             </div>
-            <div v-if="eventNightsThisWeek.length" class="caption">★ Includes ${{ Math.round(weeklyTargets.thisWeek.toDate.eventRevenue).toLocaleString() }} of event revenue from {{ eventNightsThisWeek.map(d => formatWeekdayDate(d.date)).join(', ') }} (event night{{ eventNightsThisWeek.length === 1 ? '' : 's' }}, not scored day by day).</div>
           </div>
-        </div>
+          <p v-if="!lastNight.toastSynced" class="quiet">Toast guests and hours for this night aren't synced yet.</p>
+        </section>
 
-        <div class="week-day-row">
-          <div v-for="d in weeklyTargets.thisWeek.days" :key="d.key" :class="['day-card', !d.hasHappened && 'upcoming']">
-            <div class="day-label">{{ formatWeekdayDate(d.date) }}</div>
-            <div class="day-target">Target ${{ d.dollarTarget != null ? Math.round(d.dollarTarget).toLocaleString() : '—' }}<span v-if="d.coversTarget != null"> &middot; {{ d.coversTarget }} covers</span></div>
-            <template v-if="d.eventNight">
-              <div class="day-actual">${{ Math.round(d.eventRevenue).toLocaleString() }}<span v-if="d.actualCovers != null"> &middot; {{ d.actualCovers }} covers</span></div>
-              <span class="chip event">★ Event night</span>
-            </template>
-            <template v-else-if="d.hasHappened">
-              <div class="day-actual">${{ d.actualRevenue != null ? Math.round(d.actualRevenue).toLocaleString() : '—' }}<span v-if="d.actualCovers != null"> &middot; {{ d.actualCovers }} covers</span></div>
-              <span :class="['chip', dayStatus(d) ?? 'warning']">{{ dayStatusLabel(dayStatus(d)) }}</span>
-            </template>
-            <template v-else>
-              <div class="day-actual quiet">Not yet happened</div>
-            </template>
+        <!-- This week, next week, last week -->
+        <section v-for="p in panels" :key="p.key" :class="['week-panel', p.kind]">
+          <div class="panel-head">
+            <div class="week-title">
+              <h2>{{ p.title }}</h2>
+              <span v-if="p.kind === 'current'" class="week-pill live"><span v-if="p.pill === 'In progress'" class="live-dot" aria-hidden="true" />{{ p.pill }}</span>
+              <span v-else :class="['week-pill', p.kind === 'future' && 'future']">{{ p.pill }}</span>
+            </div>
+            <NuxtLink v-if="p.kind === 'past'" to="/pl/revenue-calendar" class="more">Daily Results →</NuxtLink>
           </div>
-        </div>
 
-        <div class="quiet-note" v-if="weeklyTargets.closureNote">{{ weeklyTargets.closureNote }} The weekly goal is unchanged; only how it's split across the days.</div>
-        <div class="quiet-note" v-if="!weeklyTargets.benchmarkAmount && isOwner">Set a weekly sales goal in <NuxtLink to="/settings">Settings</NuxtLink> to see a goal for each night.</div>
-        <div class="quiet-note" v-else-if="weeklyTargets.sampleOpenDays < 6">Based on only {{ weeklyTargets.sampleOpenDays }} real open day{{ weeklyTargets.sampleOpenDays === 1 ? '' : 's' }} since the location move ({{ formatWeekdayDate(weeklyTargets.sinceDate) }}) — the weekday pattern will sharpen as more data accumulates.</div>
+          <div v-if="p.stats.length" class="stats">
+            <div v-for="st in p.stats" :key="st.label" :class="['stat', st.tone]">
+              <span class="stat-label">{{ st.label }}</span>
+              <span class="stat-value">{{ st.value }}</span>
+              <span v-if="st.note" class="stat-note"><span v-if="st.mark" class="stat-mark" aria-hidden="true">{{ st.mark }}</span>{{ st.note }}</span>
+            </div>
+          </div>
 
-        <div class="benchmark-form">
-          <div class="section-note" v-if="weeklyTargets.benchmarkAmount">
-            Weekly goal: <strong>${{ Math.round(weeklyTargets.benchmarkAmount).toLocaleString() }}</strong> of core dining sales.
-            <template v-if="isOwner"><NuxtLink to="/settings">Change it in Settings</NuxtLink>, where you'll also find what the week needs to cover costs and loan payments.</template>
+          <div class="night-row" role="list">
+            <div v-for="t in p.week.days.map(tileFor)" :key="t.date" :class="['night', t.cls]" role="listitem">
+              <div class="night-head">
+                <span class="night-day">{{ t.day }}</span>
+                <span class="night-date">{{ t.dateLabel }}</span>
+                <span v-if="t.tag" class="night-tag">{{ t.tag }}</span>
+              </div>
+              <div v-if="t.value" :class="['night-value', t.valueCls]">{{ t.value }}</div>
+              <span v-if="t.chip" :class="['chip', t.chip.cls]">{{ t.chip.label }}</span>
+              <div v-if="t.line" :class="['night-line', t.valueCls]"><span v-if="t.mark" class="night-mark" aria-hidden="true">{{ t.mark }}</span>{{ t.line }}</div>
+              <div v-for="s in t.subs" :key="s" class="night-sub">{{ s }}</div>
+            </div>
           </div>
-          <div class="section-note" v-if="weeklyTargets.avgSpendPerCover">
-            Covers targets use a real avg spend/cover of ${{ weeklyTargets.avgSpendPerCover.toFixed(2) }}, computed the same way, since {{ formatWeekdayDate(weeklyTargets.sinceDate) }}.
-            <template v-if="weeklyTargets.excludedNights?.length">
-              Left out as unrepresentative (spend per cover far from typical &mdash; likely an event or buyout):
-              <span v-for="(n, i) in weeklyTargets.excludedNights" :key="n.date">{{ formatWeekdayDate(n.date) }} (${{ Math.round(n.spend) }}/cover){{ i < weeklyTargets.excludedNights.length - 1 ? ', ' : '.' }}</span>
-            </template>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <section v-if="bookingPace?.available">
-        <div class="section-label">Next 7 Nights — OpenTable bookings vs. what's usually on the book by now</div>
-        <div class="week-day-row seven">
-          <div v-for="n in bookingPace.nights" :key="n.date" class="day-card">
-            <div class="day-label">{{ formatWeekdayDate(n.date) }}<span class="days-out"> · {{ n.daysOut === 0 ? 'tonight' : n.daysOut === 1 ? 'tomorrow' : `in ${n.daysOut} days` }}</span></div>
-            <template v-if="n.special">
-              <div v-if="n.booked" class="day-actual">{{ n.booked }} booked</div>
-              <span :class="['chip', specialChip(n)!.cls]">{{ specialChip(n)!.label }}</span>
-              <div v-if="n.special.note" class="day-target">{{ n.special.note }}</div>
-            </template>
-            <template v-else-if="n.booked != null">
-              <div class="day-actual">{{ n.booked }} booked</div>
-              <div class="day-target" v-if="n.typicalBooked != null">Usually {{ n.typicalBooked }} by now</div>
-              <span v-if="paceChip(n)" :class="['chip', paceChip(n)!.cls]">{{ paceChip(n)!.label }}</span>
-              <div class="day-target" v-if="n.estimate != null">Estimate <strong>{{ n.estimate }} covers</strong></div>
-              <div class="day-target" v-else-if="n.weekdayAvgCovers != null">Usually {{ n.weekdayAvgCovers }} covers total</div>
-            </template>
-            <div v-else class="day-actual quiet">Not in the last upload</div>
-          </div>
+        <!-- One line each: how goals and "usually" are worked out. -->
+        <div class="footnotes">
+          <p v-if="data.weeklyTargets?.benchmarkAmount">
+            Night goals split the {{ money(data.weeklyTargets.benchmarkAmount) }} weekly goal by each weekday's usual share<template v-if="data.weeklyTargets.avgSpendPerCover">; guest goals assume ${{ Math.round(data.weeklyTargets.avgSpendPerCover) }} a guest</template>.
+            <NuxtLink v-if="isOwner" to="/settings">Change the goal</NuxtLink>
+          </p>
+          <p v-else-if="isOwner">Set a weekly sales goal in <NuxtLink to="/settings">Settings</NuxtLink> to see a goal for each night.</p>
+          <p v-if="bookingPace?.available">
+            OpenTable bookings as of {{ formatSnapshot(bookingPace.snapshotDate, bookingPace.snapshotTime) }}; "usually" is the same weekday's last 6 nights at the same days out.
+          </p>
         </div>
-        <div class="quiet-note">
-          Bookings as of the last OpenTable upload ({{ formatSnapshot(bookingPace.snapshotDate, bookingPace.snapshotTime) }}), walk-ins excluded.
-          "Usually" is the last 6 same-weekday nights at the same number of days out. Total-covers estimates (Toast, including walk-ins) are shown only
-          {{ bookingPace.estimateMaxDaysOut }} days out or less — further out, the book hasn't predicted final covers better than the weekday average.
-          Buyouts and closures come from Special Nights on the <NuxtLink to="/budget/revenue">Sales Plan</NuxtLink>.
-        </div>
-        <div v-if="bookingPace.staleDays >= bookingPace.staleAfterDays" class="drill-card">
-          <span class="chip warning">⚠ Bookings {{ bookingPace.staleDays }} days old</span>
-          <span class="quiet-note">Upload a fresh export on the <NuxtLink v-if="isOwner" to="/reservations">Reservations</NuxtLink><template v-else>Reservations</template> tab — pace and estimates use the book as of the last upload.</span>
-        </div>
-      </section>
-
-      <!-- Last night at a glance (2026-12-07: replaces the lone Sales / Labor Hour card;
-           Cost Pace and Budget Runway moved to Budget Check, which already had the month/year view). -->
-      <section>
-        <div class="section-label">Last Night — {{ formatWeekdayDate(data.asOfDate) }}</div>
-        <div v-if="toastSynced" class="stat-row four">
-          <div class="compare-card">
-            <div class="date-label">Guests</div>
-            <div class="amount">{{ data.toast!.covers.toLocaleString() }}</div>
-          </div>
-          <div class="compare-card">
-            <div class="date-label">Sales</div>
-            <div class="amount">${{ Math.round(lastNightRevenue).toLocaleString() }}</div>
-            <div class="vs-label">All sales in QuickBooks</div>
-          </div>
-          <div class="compare-card">
-            <div class="date-label">Labor hours</div>
-            <div class="amount">{{ lastNightLaborHours!.toFixed(1) }}</div>
-          </div>
-          <div class="compare-card anchor">
-            <div class="date-label">Sales / labor hour</div>
-            <div class="amount">{{ salesPerLaborHour !== null ? `$${salesPerLaborHour.toFixed(2)}` : '—' }}</div>
-          </div>
-        </div>
-        <div v-else class="quiet-note">No Toast data synced for {{ formatWeekdayDate(data.asOfDate) }} yet.</div>
-        <div class="quiet-note">
-          Month and year pace and costs as a % of sales are on
-          <NuxtLink to="/budget">Budget Check</NuxtLink>.
-        </div>
-      </section>
-
-      <div class="legend">
-        <span class="chip good">On / ahead of target</span>
-        <span class="chip warning">Watch</span>
-        <span class="chip serious">Off pace</span>
-        <span class="chip critical">Over / under target</span>
       </div>
-
-      <footer>
-        <span>Data source: QuickBooks Online + Toast POS, both synced nightly</span>
-      </footer>
     </template>
   </div>
 </template>
 
 <style scoped>
 .state-note { padding: 40px 0; text-align: center; color: var(--ink-3); font-size: 14px; }
-.drill-card {
-  background: var(--surface); border: 1px solid var(--hair); border-radius: 18px;
-  box-shadow: var(--card-shadow); padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 10px;
-}
-.drill-card.quiet { flex-direction: row; align-items: center; gap: 10px; padding: 12px 16px; margin-top: 10px; }
-.quiet-note { font-size: 12.5px; color: var(--ink-2); }
-.toast-note { margin-top: 8px; font-size: 11.5px; color: var(--ink-3); font-style: italic; }
+.note-card { background: var(--surface); border: 1px solid var(--hair); border-radius: 18px; padding: 14px 18px; display: flex; gap: 10px; align-items: center; }
+.quiet { font-size: 12.5px; color: var(--ink-3); margin: 0; }
+.nights-page { display: flex; flex-direction: column; gap: 18px; max-width: 1180px; }
+.nights-page > .week-panel { display: block; margin: 0; } /* undo the global section shell */
+.notice { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
 
-/* ---------- hero row: month / year status ---------- */
-.hero-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.hero-card {
-  background: var(--surface);
-  border: 1px solid var(--hair);
-  border-radius: 18px;
-  box-shadow: var(--card-shadow);
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.hero-card.anchor { background: var(--accent-wash); border-color: transparent; }
-.hero-card .hero-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.hero-card .period { font-size: 13px; font-weight: 600; color: var(--ink-2); }
-.hero-card .figure {
-  font-size: 34px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-}
-.hero-card .caption { font-size: 12px; color: var(--ink-3); }
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.panel-head h2 { font-size: 13px; font-weight: 700; margin: 0; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em; }
+.week-panel.current .panel-head h2 { color: var(--accent-text); }
+.more { font-size: 12.5px; font-weight: 600; color: var(--accent-text); text-decoration: none; white-space: nowrap; }
+.more:hover { text-decoration: underline; }
 
-/* ---------- comparison strip ---------- */
-.compare-row {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr 1fr;
-  gap: 12px;
-}
-.compare-card {
-  background: var(--surface);
-  border: 1px solid var(--hair);
-  border-radius: 18px;
-  box-shadow: var(--card-shadow);
-  padding: 16px 16px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.compare-card.anchor { background: var(--accent-wash); border-color: transparent; }
-.compare-card .date-label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ink-3);
-}
-.compare-card.anchor .date-label { color: var(--accent-text); }
-.compare-card .amount {
-  font-size: 24px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.delta {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 15px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.delta.up { color: var(--good-text); }
-.delta.down { color: var(--critical-text); }
-.compare-card .vs-label { font-size: 12px; color: var(--ink-3); }
+/* Last night: a plain white card, tiles on the page tone so they read as one group. */
+.week-panel.last-night { background: var(--surface); box-shadow: var(--card-shadow); }
+.last-night .stat { background: var(--page); box-shadow: none; }
+.stats.four { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 0; }
+.stats { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 
-/* ---------- guest-economics row (sales per labor hour) ---------- */
-.stat-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 12px;
-  margin-top: 8px;
+/* Night tiles: Tue–Sun in the same columns in every week, so a weekday lines up down the page.
+   A past night is tinted by how it went (always with its ✓ ▼ mark); a night to come is open. */
+.night-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.night {
+  background: var(--surface); border: 1px solid var(--hair); border-radius: 14px; padding: 10px 11px 11px;
+  display: flex; flex-direction: column; gap: 4px; min-width: 0;
 }
-.stat-row.single { grid-template-columns: 1fr; }
-.stat-row.four { grid-template-columns: repeat(4, 1fr); }
-
-/* ---------- Weekly Performance: week-to-date hero + day cards ---------- */
-.hero-row.single { grid-template-columns: 1fr; }
-.week-day-row {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 10px;
-  margin-top: 12px;
-}
-.day-card {
-  background: var(--surface);
-  border: 1px solid var(--hair);
-  border-radius: 14px;
-  box-shadow: var(--card-shadow);
-  padding: 12px 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.day-card.upcoming { opacity: 0.85; }
+.night.is-good { background: color-mix(in srgb, var(--good) 10%, var(--surface)); border-color: transparent; }
+.night.is-warning { background: color-mix(in srgb, var(--warning) 10%, var(--surface)); border-color: transparent; }
+.night.is-event { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); border-color: transparent; }
+.night.is-neutral { background: var(--surface); }
+.night.is-upcoming { background: var(--surface); }
+.week-panel.future .night.is-upcoming { background: transparent; border-style: dashed; border-color: color-mix(in srgb, var(--ink) 16%, transparent); }
+.night.tonight { border: 1.5px solid var(--accent); }
+.night-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.night-day { font-size: 11px; font-weight: 700; color: var(--ink-3); letter-spacing: 0.05em; text-transform: uppercase; }
+.night-date { font-size: 11px; color: var(--ink-3); }
+.night-tag { font-size: 10.5px; font-weight: 700; color: var(--accent-text); margin-left: auto; }
+.night-value { font-size: 18px; font-weight: 750; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.night-value.quiet { color: var(--ink-2); font-weight: 650; }
+.night-line { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.night-line.good { color: var(--good-text); }
+.night-line.concern { color: var(--warning-text); }
+.night-mark { margin-right: 4px; }
+.night-sub { font-size: 11.5px; color: var(--ink-3); line-height: 1.35; overflow-wrap: anywhere; }
+.night .chip { align-self: flex-start; white-space: normal; }
 .chip.event { color: var(--ink); background: color-mix(in srgb, var(--accent) 22%, var(--surface-alt)); }
-.day-card .day-label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: var(--ink-3);
-}
-.day-card .day-target { font-size: 11px; color: var(--ink-3); }
-.day-card .day-actual {
-  font-size: 17px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-}
-.day-card .day-actual.quiet { font-size: 12px; font-weight: 500; color: var(--ink-3); }
-.week-day-row.seven { grid-template-columns: repeat(7, 1fr); }
 .chip.neutral { color: var(--ink-2); background: var(--surface-alt); }
-.day-card .days-out { font-weight: 500; }
-.day-card .chip { align-self: flex-start; }
 
-.benchmark-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  border-top: 1px solid var(--hair);
-  margin-top: 14px;
-  padding-top: 12px;
-}
-.benchmark-form .section-note { font-size: 12px; color: var(--ink-3); line-height: 1.5; }
+.footnotes { display: flex; flex-direction: column; gap: 4px; }
+.footnotes p { margin: 0; font-size: 12px; color: var(--ink-3); line-height: 1.5; }
 
-@media (max-width: 760px) {
-  .hero-row { grid-template-columns: 1fr; }
-  .compare-row, .stat-row { grid-template-columns: 1fr 1fr; }
-  .week-day-row, .week-day-row.seven { grid-template-columns: 1fr 1fr; }
+@media (max-width: 900px) {
+  .night-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stats, .stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>

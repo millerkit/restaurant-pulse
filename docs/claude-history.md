@@ -6903,3 +6903,36 @@ Kit noticed Summary and This Week converging and chose "keep both, split jobs" o
 - Typecheck errors 288 → 261 (removed code). Verified in the local browser pane: Nights, Budget Check (meters render,
   owner-pay note), Summary link via `/?asOf=2026-07-29`. Hydration-mismatch console warnings appear on every page and
   predate this change.
+
+## 2026-12-07 — Nights: two weeks of booking pace, week rollover, Summary-style panels
+
+Kit asked for bookings vs. the usual pace on future nights over a two-week horizon, last night at the top, a more
+attractive page with shading for past / current / future weeks, the week to roll over once Sunday is in, and much
+shorter notes (a rule for every page now, in CLAUDE.md's design rules).
+- **Why "usually N by now" was blank in production**: `computeBookingPace` took history only from nights inside the
+  latest upload's visit-date range. Kit's exports start ~2 weeks back (Dec 6 upload: Nov 22 onward), leaving 1–2
+  same-weekday nights per weekday against the 3 required, so `typicalBooked` was null for every night (checked
+  read-only in production). Older nights were still in `reservations` from earlier uploads. Now a past night counts
+  if the newest upload covering it was imported after the night (its book is final); production then has the full
+  6 per weekday. Side effects, intended: Summary's booking sentences and the Sales Plan's 3-day booking nudge use the
+  same history and were also running without it.
+- `computeBookingPace(db, { nights })` (default 7, max 21); `/api/booking-pace?nights=14` for Nights.
+- `/api/dashboard`: `weekFor(monday)` builds `lastWeek`, `thisWeek`, `nextWeek` (same per-night target/actual logic as
+  before). This week = the week of `asOfDate + 1`, so on Monday (Sunday synced) it is the coming Tue–Sun. `lastNight`
+  is now the latest synced night with Toast covers ≥ the open-day floor (Sunday on a Tuesday, not the closed Monday)
+  and carries `coreRevenue`, `dollarTarget`, `coversTarget`. Dev-only `?asOf=` like Summary's.
+- Page (`app/pages/this-week.vue`, rewritten): Last night card (guests vs. expected, dine-in sales vs. goal, labor
+  hours, sales per labor hour on total sales); then This week (blue live panel; "Starts Tuesday" on Monday), Next week
+  (dashed "Coming up"), Last week (grey "Complete", link to Daily Results). Each panel has stat tiles (sales/guests so
+  far vs. goal, bookings for the nights left vs. usual, week goal) and six Tue–Sun tiles in fixed columns so weekdays
+  line up down the page. Past night: dine-in $ with ✓/▼ % vs. goal, tinted. Night to come: bookings, pace chip
+  (▲ Ahead ≥110%, ✓ On pace ≥90%, ▼ Behind ≥75%, else ▼ Well behind; no chip when the weekday usually has < 5 booked by
+  then; ⚠ None booked when it usually has ≥ 10), "usually N by now", covers estimate within 3 days, goal; a dated special
+  night shows its chip instead; beyond the upload, just the goal. Removed: the closure-recapture note, the spend-per-cover
+  excluded-nights list, the long booking-method note, the chip legend and footer; two one-line footnotes remain.
+- Summary's panel/pill/stat-tile CSS moved to `main.css` (shared, plus a `.future` panel); Summary renders unchanged.
+  Summary's "Looking ahead" link reads "Next 2 weeks".
+- Typecheck 261 → 259. Verified in the local browser pane with `?asOf=2026-12-06` (Monday view: this week = Dec 8–13,
+  bookings from the local Nov 5 upload), `?asOf=2026-07-24` (mid-week: tinted past nights, Tonight outline), mobile
+  and dark mode, and Summary for regressions.
+

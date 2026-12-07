@@ -53,7 +53,10 @@ export default defineEventHandler((event) => {
   const db = useDb()
   ensureForecastsFresh(db, useRuntimeConfig().qbo?.syncTimeZone)
 
-  const { date: asOfDate } = db.prepare('SELECT MAX(date) AS date FROM daily_line_items').get() as { date: string | null }
+  const { date: syncedThrough } = db.prepare('SELECT MAX(date) AS date FROM daily_line_items').get() as { date: string | null }
+  // Dev only: ?asOf=YYYY-MM-DD treats that day as the last synced night (local data is often weeks behind).
+  const devAsOf = import.meta.dev ? String(getQuery(event).asOf ?? '') : ''
+  const asOfDate = syncedThrough && /^\d{4}-\d{2}-\d{2}$/.test(devAsOf) ? devAsOf : syncedThrough
   if (!asOfDate) {
     return { asOfDate: null }
   }
@@ -275,43 +278,58 @@ export default defineEventHandler((event) => {
   const coversSinceMoveRows = db.prepare('SELECT date, covers FROM daily_toast_metrics WHERE date >= ?').all(NEW_LOCATION_START) as { date: string, covers: number }[]
   const coversByDate = new Map(coversSinceMoveRows.map(r => [r.date, r.covers]))
 
-  // This week's Tue-Sun, actual (core revenue, same definition the target
-  // itself is built from — total revenue would double-count event/catering
-  // swings the target deliberately excludes) vs. target, capped at asOfDate
-  // so a day that hasn't happened yet just shows its target with no actual —
-  // same "actual/target both cut off at the same as-of point" fairness
-  // pattern as capacity.get.ts's actualForRange.
-  const thisWeekMonday = mondayOf(asOfDate)
-  const thisWeekDays = dayTargets.map((_, i) => {
-    const date = addDaysIso(thisWeekMonday, i + 1) // Tue = Monday+1 .. Sun = Monday+6
-    const target = weekly.forDate(date).days[i]
-    const hasHappened = date <= asOfDate
-    const eventRevenue = hasHappened ? (eventRevenueByDate.get(date) ?? 0) : 0
-    const eventNight = hasHappened && target.dollarTarget != null && isEventNight(coreRevenueByDate.get(date) ?? 0, eventRevenue, target.dollarTarget)
+  // A Tue-Sun week's actual (core revenue, same definition the target itself is built from —
+  // total revenue would double-count event/catering swings the target deliberately excludes) vs.
+  // target, capped at asOfDate so a night that hasn't happened yet just shows its target.
+  // An event night has no per-night hit/miss, but its event revenue does count toward the week:
+  // its own target stays in expected-by-now and its event income is added to the actual, so the
+  // night replaces regular service instead of silently dropping out. Event income on an ordinary
+  // night is not added (the goal is built from core dine-in revenue).
+  function weekFor(monday: string) {
+    const days = dayTargets.map((_, i) => {
+      const date = addDaysIso(monday, i + 1) // Tue = Monday+1 .. Sun = Monday+6
+      const target = weekly.forDate(date).days[i]
+      const hasHappened = date <= asOfDate!
+      const eventRevenue = hasHappened ? (eventRevenueByDate.get(date) ?? 0) : 0
+      const eventNight = hasHappened && target.dollarTarget != null && isEventNight(coreRevenueByDate.get(date) ?? 0, eventRevenue, target.dollarTarget)
+      return {
+        ...target,
+        date,
+        hasHappened,
+        eventNight,
+        eventRevenue,
+        actualRevenue: hasHappened ? (coreRevenueByDate.get(date) ?? null) : null,
+        actualCovers: hasHappened ? (coversByDate.get(date) ?? null) : null
+      }
+    })
+    const elapsed = days.filter(d => d.hasHappened)
     return {
-      ...target,
-      date,
-      hasHappened,
-      eventNight,
-      eventRevenue,
-      actualRevenue: hasHappened ? (coreRevenueByDate.get(date) ?? null) : null,
-      actualCovers: hasHappened ? (coversByDate.get(date) ?? null) : null
+      mondayOf: monday,
+      days,
+      toDate: {
+        actualRevenue: elapsed.reduce((s, d) => s + (d.actualRevenue ?? 0) + (d.eventNight ? d.eventRevenue : 0), 0),
+        eventRevenue: elapsed.reduce((s, d) => s + (d.eventNight ? d.eventRevenue : 0), 0),
+        targetRevenue: elapsed.reduce((s, d) => s + (d.dollarTarget ?? 0), 0),
+        actualCovers: elapsed.reduce((s, d) => s + (d.actualCovers ?? 0), 0),
+        targetCovers: elapsed.reduce((s, d) => s + (d.coversTarget ?? 0), 0)
+      },
+      fullWeekTarget: days.reduce((s, d) => s + (d.dollarTarget ?? 0), 0)
     }
-  })
-  // An event night has no per-day hit/miss (see the day cards), but its event revenue does count
-  // toward the week's progress: the event night's own target stays in the expected-by-now figure
-  // and its event income is added to the actual, so the night replaces regular service in the
-  // week-to-date total instead of silently dropping out. Event income on an ordinary night is
-  // not added (the goal is built from core dine-in revenue).
-  const elapsedThisWeek = thisWeekDays.filter(d => d.hasHappened)
-  const weekToDate = {
-    actualRevenue: elapsedThisWeek.reduce((s, d) => s + (d.actualRevenue ?? 0) + (d.eventNight ? d.eventRevenue : 0), 0),
-    eventRevenue: elapsedThisWeek.reduce((s, d) => s + (d.eventNight ? d.eventRevenue : 0), 0),
-    targetRevenue: elapsedThisWeek.reduce((s, d) => s + (d.dollarTarget ?? 0), 0),
-    actualCovers: elapsedThisWeek.reduce((s, d) => s + (d.actualCovers ?? 0), 0),
-    targetCovers: elapsedThisWeek.reduce((s, d) => s + (d.coversTarget ?? 0), 0)
   }
-  const fullWeekTarget = thisWeekDays.reduce((s, d) => s + (d.dollarTarget ?? 0), 0)
+  // "This week" is the week of the next night to come (Kit, 2026-12-07): once Sunday is synced,
+  // the week just finished becomes last week and this week is the coming Tue-Sun.
+  const thisWeekMonday = mondayOf(addDaysIso(asOfDate, 1))
+  const thisWeek = weekFor(thisWeekMonday)
+  const lastWeek = weekFor(addDaysIso(thisWeekMonday, -7))
+  const nextWeek = weekFor(addDaysIso(thisWeekMonday, 7))
+
+  // Last night = the latest synced night the restaurant was open (Toast covers >= the open-day
+  // floor); on a Tuesday that's Sunday, not the closed Monday.
+  const lastOpenRow = db.prepare('SELECT MAX(date) AS date FROM daily_toast_metrics WHERE date <= ? AND covers >= ?')
+    .get(asOfDate, MIN_COVERS_FOR_OPEN_DAY) as { date: string | null }
+  const lastNightDate = lastOpenRow.date ?? asOfDate
+  const lastNightDow = new Date(`${lastNightDate}T00:00:00Z`).getUTCDay()
+  const lastNightTarget = lastNightDow === 1 ? null : weekly.forDate(lastNightDate).days[(lastNightDow + 5) % 7] ?? null
 
   // ---- Suggested weekly goal: what's needed to cover Labor + Opex + real
   // loan principal (QBO's P&L has no principal line — see CLAUDE.md's Debt
@@ -370,7 +388,7 @@ export default defineEventHandler((event) => {
   // date yet (not connected, or the sync ran before Toast credentials
   // were configured) — the client falls back to its own "not available"
   // state rather than a fabricated number.
-  const toastRow = db.prepare('SELECT covers, labor_hours AS laborHours FROM daily_toast_metrics WHERE date = ?').get(asOfDate) as { covers: number, laborHours: number } | undefined
+  const toastRow = db.prepare('SELECT covers, labor_hours AS laborHours FROM daily_toast_metrics WHERE date = ?').get(lastNightDate) as { covers: number, laborHours: number } | undefined
 
   const payload = {
     asOfDate,
@@ -379,8 +397,11 @@ export default defineEventHandler((event) => {
     asOfDay,
     lastSync: lastSyncRow ?? null,
     lastNight: {
-      date: asOfDate,
-      revenue: revenueOn(asOfDate),
+      date: lastNightDate,
+      revenue: revenueOn(lastNightDate),
+      coreRevenue: coreRevenueByDate.get(lastNightDate) ?? null,
+      dollarTarget: lastNightTarget?.dollarTarget ?? null,
+      coversTarget: lastNightTarget?.coversTarget ?? null,
       lastWeek: { date: lastWeekDate, revenue: revenueOn(lastWeekDate) },
       lastYear: { date: lastYearDate, revenue: revenueOn(lastYearDate) }
     },
@@ -409,12 +430,9 @@ export default defineEventHandler((event) => {
       excludedNights: weekly.excludedNights,
       days: dayTargets,
       closureNote: currentTargets.from ? currentTargets.note : null,
-      thisWeek: {
-        mondayOf: thisWeekMonday,
-        days: thisWeekDays,
-        toDate: weekToDate,
-        fullWeekTarget
-      },
+      lastWeek,
+      thisWeek,
+      nextWeek,
       suggestedWeeklyGoal: {
         amount: suggestedWeeklyGoal,
         laborMonthEstimate,

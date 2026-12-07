@@ -148,8 +148,10 @@ now". Refuses to run unless `QBO_ENVIRONMENT=production`: **local dev's QBO conn
   (event sales, core under 25% of goal) gets its own treatment (`isEventNight`).
 
 **OpenTable**: no API; CSV export uploaded on Settings/Reservations (`reservations` table, replace by
-visit-date range, no guest PII stored). Booking pace for the next 7 nights only adds accuracy within ~3
-days out. Refresh the upload at least weekly.
+visit-date range, no guest PII stored). Booking pace (`computeBookingPace`, 7 nights by default, 14 on Nights)
+compares the book with the same weekday's last 6 nights at the same days out; history is every past night whose
+newest covering upload was made after it (not just the latest upload's range, fixed 2026-12-07). Bookings only
+improve the covers estimate within ~3 days out. Refresh the upload at least weekly.
 
 **Bank register** for the loan reserve: QBO register export (`.xls/.xlsx`) uploaded on Cash & Loans;
 it is the source of truth for `reserve_transfers` (replace through the file's last date; must tie to the
@@ -252,12 +254,15 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   color vision deficiency: run new palettes through the `dataviz` skill's validator; use `--shortfall` /
   `--shortfall-deep` for adjacent severity steps; budget rows shade by `varianceTint()` (pale green
   capped, red darkens with materiality).
-- Status colors and tokens live in `app/assets/css/main.css` (light and dark).
+- Status colors and tokens live in `app/assets/css/main.css` (light and dark), as do the shared period panels
+  (`.week-panel` current/past/future, `.week-pill`) and stat tiles (`.stats`/`.stat`) used by Summary and Nights.
+- **Notes stay short (Kit, 2026-12-07)**: an on-page note or footnote is one plain line; method detail (excluded
+  dates, data mechanics) goes in the history doc, not under every card. Long notes make a page feel overwhelming.
 
 ## Navigation map
 
 Defined in `app/utils/navigation.ts`, rendered by `app/layouts/default.vue` (bottom bar on phones).
-Home: Summary (`/`, every role; see below), Nights (`/this-week`; kitchen/floor: `/kitchen-week`), Budget Check (`/budget`, owner/GM; moved from Money 2026-12-06 to declutter Planning). **Each Home page has one job (Kit, 2026-12-07)**: Summary = how we're doing (sentences, every period); Nights = night by night (this week's per-night sales/covers targets, last night's guests/sales/labor hours/sales per labor hour, next 7 nights' booking pace); Budget Check = month/year money, incl. costs as % of sales vs. Settings targets (`CostPctMeters.vue`, month view only). Don't add month/year figures to Nights or night-level detail to Summary. Sales (a section opens on its first tab): Covers & Spend (`/capacity`; includes the weekly covers/night trend by area, `/api/capacity/area-trends`: complete weeks only, buyout/event/closed nights left out, an area's empty night counts as 0; week dates along the bottom, hover or tap a week for its value in every row; below it an **Average covers by night** table, whole restaurant Tue–Sun over the same 12 weeks and regular nights, with last-4-weeks and ▲/▼ change, `byWeekday` in the same route), Daily Results (`/pl/revenue-calendar`, sales
+Home: Summary (`/`, every role; see below), Nights (`/this-week`; kitchen/floor: `/kitchen-week`), Budget Check (`/budget`, owner/GM; moved from Money 2026-12-06 to declutter Planning). **Each Home page has one job (Kit, 2026-12-07)**: Summary = how we're doing (sentences, every period); Nights = night by night (last night's guests/dine-in sales vs. goal/labor hours/sales per labor hour on top, then this week, next week and last week as Summary-style panels: past nights vs. their goal, nights to come with their goal and bookings vs. usual for the next 2 weeks. **"This week" is the week of the next night to come**: once Sunday syncs, the coming Tue–Sun is this week (Kit, 2026-12-07). Dev only: `/this-week?asOf=YYYY-MM-DD`); Budget Check = month/year money, incl. costs as % of sales vs. Settings targets (`CostPctMeters.vue`, month view only). Don't add month/year figures to Nights or night-level detail to Summary. Sales (a section opens on its first tab): Covers & Spend (`/capacity`; includes the weekly covers/night trend by area, `/api/capacity/area-trends`: complete weeks only, buyout/event/closed nights left out, an area's empty night counts as 0; week dates along the bottom, hover or tap a week for its value in every row; below it an **Average covers by night** table, whole restaurant Tue–Sun over the same 12 weeks and regular nights, with last-4-weeks and ▲/▼ change, `byWeekday` in the same route), Daily Results (`/pl/revenue-calendar`, sales
 and profit views; the profit view leaves out Mondays and holiday closures unless a special night is dated there, listing any money that landed on them; the sales view shows a holiday closure as "Closed · name", never scored), Seasonal Trends (`/historical`). Team: Kitchen Hours &
 Cost (`/kitchen-labor`), FOH Hours (`/foh-hours`, GM/Floor Manager; hours per person, no dollars; `server/utils/foh-hours-report.ts`, see "FOH Hours" below), Benefits Eligibility (`/staff-hours`). Money: Profit & Loss (`/pl`, month and year to date
 from QBO actuals via `/api/pl`), Cash & Loans (`/cashflow`), Forecast Accuracy (`/forecast-accuracy`, owner). Planning: Budget (`/budget/edit`), Sales Plan
