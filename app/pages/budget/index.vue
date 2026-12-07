@@ -463,6 +463,15 @@ function hasDetail(cat: Category) {
         </div>
       </section>
 
+      <!-- Costs as a % of sales vs. targets (moved from This Week 2026-12-07); month to date only. -->
+      <section v-if="selectedPeriod === 'month'">
+        <div class="section-head">
+          <div class="section-label">Costs as % of Sales — Month to Date</div>
+          <div class="section-note">Against the targets in Settings, whatever the budget says.</div>
+        </div>
+        <CostPctMeters />
+      </section>
+
       <!-- Are any categories running over budget faster than the month/year calls for? -->
       <section>
         <div class="section-head">

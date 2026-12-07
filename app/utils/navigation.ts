@@ -33,9 +33,9 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: 'home',
     pages: [
       { label: 'Summary', to: '/', path: '/' },
-      { label: 'This Week', to: '/this-week', path: '/this-week', onlyFor: ['owner', 'gm'] },
+      { label: 'Nights', to: '/this-week', path: '/this-week', onlyFor: ['owner', 'gm'] },
       { label: 'Budget Check', to: '/budget', path: '/budget' },
-      { label: 'This Week', to: '/kitchen-week', path: '/kitchen-week', onlyFor: ['kitchen', 'floor'] }
+      { label: 'Nights', to: '/kitchen-week', path: '/kitchen-week', onlyFor: ['kitchen', 'floor'] }
     ]
   },
   {

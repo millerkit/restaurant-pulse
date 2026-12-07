@@ -6886,3 +6886,20 @@ more eye-catching. `app/pages/index.vue` only (no server change):
 - Looking ahead and Cash are plain white cards; the hairline dividers between sections are gone.
 Verified locally only by a server render (200, new classes present); the auto-mode check blocked reading the local
 Basic Auth credentials for the browser pane, so the visual check was left to Kit.
+
+## 2026-12-07 — Home pages split by job; This Week becomes Nights
+
+Kit noticed Summary and This Week converging and chose "keep both, split jobs" over merging This Week into Summary
+(merging would have undone Summary's 2026-12-04 concise layout and mixed role-filtered sentences with unfiltered numbers).
+- **This Week → Nights** (route kept at `/this-week` so bookmarks work; the kitchen/floor `/kitchen-week` is "Nights" too).
+  Kept: this week's per-night targets and week-to-date hero, next 7 nights' booking pace. The lone Sales / Labor Hour card
+  became a **Last night** row: guests (Toast), sales (all QBO revenue, as before), labor hours, sales per labor hour.
+- **Removed from This Week**: Budget Runway (month/year revenue pace), already on Budget Check's Pace vs. Budget with
+  projections, and **Cost Pace** (food & drink / labor / prime cost % of sales vs. targets), which moved to Budget Check as
+  `app/components/CostPctMeters.vue` under "Costs as % of Sales — Month to Date" (month view only). It still reads
+  `/api/dashboard` (GM already allowed), so its month is the last synced night's month; a caption names the dates
+  ("July 1–28") because on the 1st that can differ from Budget Check's calendar month. Status chips now carry icons.
+- Summary's This Week link reads "Night by night"; "Looking ahead" already linked to `/this-week` as "Next 7 nights".
+- Typecheck errors 288 → 261 (removed code). Verified in the local browser pane: Nights, Budget Check (meters render,
+  owner-pay note), Summary link via `/?asOf=2026-07-29`. Hydration-mismatch console warnings appear on every page and
+  predate this change.

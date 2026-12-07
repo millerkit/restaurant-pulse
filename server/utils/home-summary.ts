@@ -685,7 +685,7 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
   if (thisWeek && thisStrip) {
     weeks.push({
       key: 'thisweek', title: `This week so far (${range(thisWeek.start, thisWeek.through)})`, start: thisWeek.start, end: thisWeek.end,
-      headline: headlineFor('thisweek'), link: guestsOnly ? link('/kitchen-week', 'This Week') : link('/this-week', 'This Week'),
+      headline: headlineFor('thisweek'), link: guestsOnly ? link('/kitchen-week', 'Night by night') : link('/this-week', 'Night by night'),
       nights: thisStrip, stats: statsOf('thisweek'), items: sorted('thisweek').map(f => ({ tone: f.tone, text: f.text }))
     })
   }
