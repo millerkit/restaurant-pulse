@@ -17,7 +17,7 @@
 //   beverage - the Beverage Director (Katie, 2026-12-07): the Floor Manager's Home pages (Summary,
 //             This Week for the kitchen) without FOH Hours, plus the Sales pages below.
 //   Sales pages (2026-12-07, Kit): every role sees Covers & Spend, Seasonal Trends and the sales
-//             view of Daily Results (SALES_PAGES / SALES_API). Daily Results' profit view
+//             view of Daily Results (SALES_PAGES / SALES_API), and Top Sellers (added the same day). Daily Results' profit view
 //             (/api/nightly-margin: an average wage rate and fixed labor) stays owner/GM only.
 //   kitchen - read-only: This Week for the kitchen (covers and bookings only, /kitchen-week) and
 //             Kitchen Hours & Cost, percentages and hours only (forced server-side, see
@@ -35,7 +35,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   beverage: 'Beverage Director'
 }
 
-const SALES_PAGES = ['/capacity', '/pl/revenue-calendar', '/historical']
+const SALES_PAGES = ['/capacity', '/pl/revenue-calendar', '/historical', '/top-sellers']
 const PAGES: Record<Exclude<Role, 'owner'>, string[]> = {
   gm: ['/', '/this-week', ...SALES_PAGES, '/kitchen-labor', '/foh-hours', '/budget'],
   kitchen: ['/', '/kitchen-week', ...SALES_PAGES, '/kitchen-labor'],
@@ -48,8 +48,8 @@ const PAGES: Record<Exclude<Role, 'owner'>, string[]> = {
 const COMMON_GET = ['/api/me', '/api/sync-status', '/api/home-summary']
 // Covers & Spend (/api/capacity and its sub-routes; the edit tab's POST stays owner-only), Seasonal
 // Trends (/api/capacity/history) and Daily Results' sales view (/api/pl, which blanks P&L totals and
-// cost targets for non-owners).
-const SALES_API = ['/api/pl', '/api/capacity']
+// cost targets for non-owners), and Top Sellers (/api/item-sales: item sales only, 2026-12-07).
+const SALES_API = ['/api/pl', '/api/capacity', '/api/item-sales']
 const API_GET: Record<Exclude<Role, 'owner'>, string[]> = {
   gm: [
     ...COMMON_GET,

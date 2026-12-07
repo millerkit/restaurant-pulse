@@ -6,6 +6,7 @@
 // computation, not a manual clock-in/out diff).
 
 import { aggregateServerSales, isChefsCounterOrder } from './toast-server-sales.mjs'
+import { aggregateItemSales } from './toast-item-sales.mjs'
 
 interface ToastCredentials {
   apiHostname: string
@@ -207,6 +208,37 @@ function writeServerSalesForDate(isoDate: string, orders: ToastOrder[], areaMap:
   }
 }
 
+// Toast's sales category and menu group names (config scope; /menus is not granted), for the item rows.
+async function fetchItemNames(creds: ToastCredentials): Promise<{ categories: Map<string, string>, groups: Map<string, string> }> {
+  const load = async (path: string) => {
+    const res = await toastFetch(creds, path)
+    if (!res.ok) throw new Error(`Toast API request failed [${path}]: ${res.status} ${await res.text()}`)
+    return new Map((await res.json() as { guid: string, name: string }[]).map(r => [r.guid, r.name]))
+  }
+  const [categories, groups] = await Promise.all([load('/config/v2/salesCategories'), load('/config/v2/menuGroups')])
+  return { categories, groups }
+}
+
+// Per-item sales for Sales › Top Sellers, from the same orders (two small config calls for names).
+// Non-fatal: a missing table (migration 0032 not applied) or a config error must not break covers and labor.
+async function writeItemSalesForDate(creds: ToastCredentials, isoDate: string, orders: ToastOrder[]) {
+  try {
+    const rows = aggregateItemSales(orders, await fetchItemNames(creds))
+    const db = useDb()
+    const syncedAt = new Date().toISOString()
+    const insert = db.prepare(`
+      INSERT INTO daily_toast_item_sales (date, item_key, name, menu_group, sales_category, quantity, net_sales, gross_sales, synced_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    db.transaction(() => {
+      db.prepare('DELETE FROM daily_toast_item_sales WHERE date = ?').run(isoDate)
+      for (const r of rows) insert.run(isoDate, r.itemKey, r.name, r.menuGroup, r.salesCategory, r.quantity, r.netSales, r.grossSales, syncedAt)
+    })()
+  } catch (err) {
+    console.warn(`writeItemSalesForDate(${isoDate}) failed — Top Sellers will be stale (database migration 0032 not applied? see Settings): ${err instanceof Error ? err.message : err}`)
+  }
+}
+
 function toBusinessDateParam(isoDate: string): string {
   return isoDate.replace(/-/g, '')
 }
@@ -258,6 +290,7 @@ export async function syncToastMetricsForDate(creds: ToastCredentials, isoDate: 
   // Per-server sales for the FOH Hours productivity table, from the same orders (no extra call).
   // Non-fatal: a missing table (migration not applied) must not break covers and labor hours.
   writeServerSalesForDate(isoDate, orders, areaMap)
+  await writeItemSalesForDate(creds, isoDate, orders)
   const areaIds = new Map(db.prepare('SELECT id, name FROM capacity_areas').all().map((r: any) => [r.name, r.id]))
   const perArea = new Map<string, { covers: number; revenue: number; foodRevenue: number | null; beverageRevenue: number | null }>()
   // Chef's Counter covers can't be summed per order: a party's prix fixes

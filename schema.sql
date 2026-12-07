@@ -276,6 +276,24 @@ CREATE TABLE daily_toast_server_sales (
   PRIMARY KEY (date, employee_guid, is_counter)
 );
 
+-- Per-item, per-business-date Toast sales (2026-12-07, migration 0032) for Sales › Top Sellers. One row per menu
+-- item sold that day (item_key = Toast item guid; an open item is 'open:<name>'). net_sales = the selections' price
+-- (after discounts, before tax and tip; they sum exactly to the checks' amount), gross_sales = before discounts.
+-- menu_group / sales_category are Toast's names at sync time. Rules: server/utils/toast-item-sales.mjs. Replaced
+-- wholesale per date by the nightly Toast sync (non-fatal) and scripts/backfill-toast-item-sales.mjs.
+CREATE TABLE daily_toast_item_sales (
+  date            TEXT NOT NULL,
+  item_key        TEXT NOT NULL,
+  name            TEXT NOT NULL,
+  menu_group      TEXT,
+  sales_category  TEXT,
+  quantity        REAL NOT NULL,
+  net_sales       REAL NOT NULL,
+  gross_sales     REAL NOT NULL,
+  synced_at       TEXT NOT NULL,
+  PRIMARY KEY (date, item_key)
+);
+
 -- Job titles for the guids above, from /labor/v1/jobs (one call per sync run).
 CREATE TABLE toast_jobs (
   guid            TEXT PRIMARY KEY,

@@ -45,7 +45,8 @@ export const NAV_SECTIONS: NavSection[] = [
     pages: [
       { label: 'Covers & Spend', to: '/capacity', path: '/capacity', tab: null },
       { label: 'Daily Results', to: '/pl/revenue-calendar', path: '/pl/revenue-calendar' },
-      { label: 'Seasonal Trends', to: '/historical', path: '/historical' }
+      { label: 'Seasonal Trends', to: '/historical', path: '/historical' },
+      { label: 'Top Sellers', to: '/top-sellers', path: '/top-sellers' }
     ]
   },
   {

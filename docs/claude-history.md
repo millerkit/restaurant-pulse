@@ -7084,3 +7084,35 @@ Then Kit didn't understand the bare index (115 = 15% above a typical month; Camb
 average so far, ~$8,200 a night vs. Mass Ave's ~$4,000). Cells now show the signed difference ("+15%", "−12%", "0%",
 `formatSeasonDiff`); the sign replaces ▲/▼ as the non-color cue, the chart's reference line is labeled "Typical", and the hover
 reads "$4,591 a night, +15% vs. typical".
+
+## 2026-12-07 — Sales › Top Sellers (best-selling dishes and drinks)
+
+Kit asked for a page ranking the best-selling dishes and beverages and showing how much each contributes to revenue,
+open to every role. Built as Sales › Top Sellers (`/top-sellers`).
+
+- **Data**: Toast's `ordersBulk` selections already come down with each night's orders. Each selection carries the item
+  guid, `displayName`, `quantity`, `price` (line total after discounts, modifiers in, quantity applied), `preDiscountPrice`,
+  and guids for its sales category and menu group. Names come from `/config/v2/salesCategories` and `/config/v2/menuGroups`
+  (config scope, already granted; `/menus/v2/menus` returns 403). Checked on 2026-12-05: the selections' `price` summed to
+  $12,159.51, the same as the checks' `amount`, so the shares tie to Toast's net sales.
+- **Table** `daily_toast_item_sales` (migration 0032): one row per item per business date (key = item guid, or
+  `open:<name>` for an open item), with name, menu group and sales category as of that night. The rules live in
+  `server/utils/toast-item-sales.mjs` (pure, shared by the nightly sync and `scripts/backfill-toast-item-sales.mjs`):
+  every non-deleted, non-voided order and check at any time of day; voided selections left out; gift cards sold or
+  reloaded (`TOAST_CARD_SELL`/`_RELOAD`) and house-account payments left out (not sales; gift cards are a 2440
+  liability); a $0 "Pre-Paid Chef's Counter" left out (the money is on the bulk "Day Of" selection, so counting both would
+  double the tickets).
+- **Sync**: `writeItemSalesForDate` in `toast-metrics-sync.ts` runs after the server-sales write. It makes two small config
+  calls for names and is non-fatal. History: `npm run db:backfill-toast-item-sales -- --since=2026-06-16` (production
+  needs approval: `fly ssh console -C "node scripts/backfill-toast-item-sales.mjs --since=2026-06-16"`, idempotent).
+- **Grouping** (`itemKind`): sales category Food = dishes; Wine, Bottled Beer, Liquor, NA Beverage = drinks (the drinks
+  card filters by those four); everything else (special events, catering, retail, holiday take-home, admin fees, uncategorized
+  open items) = "other". It counts in the total and is listed in a collapsed line, but isn't ranked.
+- **Page**: period pills (Last week = the last complete Tue–Sun, Last 4 weeks, This month, Last month, Since opening;
+  `?show=`), tiles (menu sales and per night, dishes and drinks with their % of sales, top 10 dishes' share of dish sales),
+  rank by sales or by number sold, and two ranked tables (top 15, "Show all"). Share = the item's sales ÷ all menu sales in
+  the period (Toast, not QBO revenue). The bar beside each share is scaled to the list's top item; the % carries the value.
+  Chef's Counter's "Day Of" prix fixe ranks as a dish (its real money).
+- **Access**: `/top-sellers` in `SALES_PAGES` and `/api/item-sales` in `SALES_API`, so every role sees it. Item sales
+  only: no cost, pay or profit.
+- **Ideas not built**: change in rank vs. the previous period, item cost/margin (needs recipe costs), per-area mix.
