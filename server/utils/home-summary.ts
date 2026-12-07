@@ -364,16 +364,22 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
   }
 
   // ---- This week so far (the current Tue–Sun, through the last synced night before today) ----
-  // Skipped when it is the same week as "Last week" (Mondays) or no night of it is synced yet.
-  let thisWeek: { start: string, end: string, through: string } | null = null
+  // Skipped only when it is the same week as "Last week" (Mondays). From Tuesday on it shows even before a
+  // night of it has synced (Kit, 2026-12-07: the week changes over on Tuesday), as a strip of nights to come.
+  let thisWeek: { start: string, end: string, through: string, started: boolean } | null = null
   let thisStrip: WeekBlock['nights'] | null = null
+  let thisWeekGoal = 0 // the week's dine-in goal, for the not-yet-started headline (owner/GM)
   const thisStart = addDays(today, -((dow(today) + 5) % 7)) // Tuesday on/before today
   const thisThrough = toastThrough ? (toastThrough < today ? toastThrough : addDays(today, -1)) : null
-  if (thisThrough && thisThrough >= thisStart && (!week || thisStart > week.start)) {
-    thisWeek = { start: thisStart, end: addDays(thisStart, 5), through: thisThrough }
-    const salesSynced = !!salesThrough && salesThrough >= thisThrough
+  if (dow(today) !== 1 && (!week || thisStart > week.start)) {
+    const started = !!thisThrough && thisThrough >= thisStart
+    // Before any night of it syncs, "through" is the Monday before, so every night reads as to come.
+    const through = started ? thisThrough! : addDays(thisStart, -1)
+    thisWeek = { start: thisStart, end: addDays(thisStart, 5), through, started }
+    const thisThroughDay = through
+    const salesSynced = started && !!salesThrough && salesThrough >= thisThroughDay
     const nights = nightsFor(thisStart)
-    const past = nights.filter(n => n.date <= thisThrough)
+    const past = nights.filter(n => n.date <= thisThroughDay)
 
     // Guests on regular nights so far vs. what's expected for those weekdays (same targets as This Week).
     const judged = past.filter(n => n.kind === 'ordinary' && n.covers != null && n.coversTarget && n.coversTarget > 0)
@@ -416,8 +422,12 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
       }
     }
 
-    const basis: 'sales' | 'covers' = !guestsOnly && salesSynced ? 'sales' : 'covers'
-    thisStrip = { basis, items: stripFor(nights, basis, thisThrough) }
+    const basis: 'sales' | 'covers' = !guestsOnly && (salesSynced || !started) ? 'sales' : 'covers'
+    thisStrip = { basis, items: stripFor(nights, basis, thisThroughDay) }
+    if (!started && !guestsOnly) {
+      thisWeekGoal = nights.filter(n => n.kind !== 'closed' && !(n.plan && (n.plan.kind === 'closed' || n.plan.kind === 'offsite')) && n.dollarTarget != null)
+        .reduce((sum, n) => sum + n.dollarTarget!, 0)
+    }
   }
 
   // ---- This month so far ----
@@ -684,8 +694,12 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
   const weeks: WeekBlock[] = []
   if (thisWeek && thisStrip) {
     weeks.push({
-      key: 'thisweek', title: `This week so far (${range(thisWeek.start, thisWeek.through)})`, start: thisWeek.start, end: thisWeek.end,
-      headline: headlineFor('thisweek'), link: guestsOnly ? link('/kitchen-week', 'Night by night') : link('/this-week', 'Night by night'),
+      key: 'thisweek',
+      title: thisWeek.started ? `This week so far (${range(thisWeek.start, thisWeek.through)})` : `This week (${range(thisWeek.start, thisWeek.end)})`,
+      start: thisWeek.start, end: thisWeek.end,
+      headline: thisWeek.started
+        ? headlineFor('thisweek')
+        : `${today === thisWeek.start ? 'A new week starts tonight' : 'No night of this week has synced yet'}${thisWeekGoal > 0 ? `, with a ${money(thisWeekGoal)} dine-in goal` : ''}.`, link: guestsOnly ? link('/kitchen-week', 'Night by night') : link('/this-week', 'Night by night'),
       nights: thisStrip, stats: statsOf('thisweek'), items: sorted('thisweek').map(f => ({ tone: f.tone, text: f.text }))
     })
   }

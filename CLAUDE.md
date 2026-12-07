@@ -303,7 +303,7 @@ wrapper), skipped when the projection is incomplete. Runs in `runNightlySync()` 
 ## Home › Summary (`/`, every role) — built 2026-11-17
 
 A few plain sentences on how we've been doing: **this week so far** (the current Tue–Sun through the last synced night,
-its own headline and night strip with "Tonight"/"To come" tiles; hidden on Mondays/Tuesdays until a night of it syncs), then
+its own headline and night strip with "Tonight"/"To come" tiles; **changes over on Tuesday** (Kit, 2026-12-07): hidden only on Mondays; on Tuesday, before a night syncs, it is "This week (dates)" with all nights to come and "A new week starts tonight, with a $X dine-in goal" (goal for owner/GM only)), then
 **last week** (last complete Tue–Sun, own headline and strip), this month so far, looking ahead (next 2 weeks), last month's
 results, Cash and loans (owner only), plus an optional owners' note (`home_summary_note`, migration 0023, owner-only
 `POST /api/home-summary/note`). **Layout (2026-12-04, Kit: attractive, concise, readable)**: key numbers are stat tiles (a

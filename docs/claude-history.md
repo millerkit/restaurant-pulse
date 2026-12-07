@@ -6974,3 +6974,15 @@ accountant (accrual-basis statements would remove the effect entirely).
 - `app/pages/cashflow.vue`: under the projected ratio, "N.NNx adjusted to 52 paychecks" with a ✓ Meets / ▼ Below chip and a
   one-line note; shown only when the year has extra paychecks. The official ratio is unchanged.
 - Typecheck 259 → 259. Not checked in a browser (local Basic Auth credentials not available to the session).
+
+## 2026-12-07 — Summary's "This week" changes over on Tuesday
+
+Kit asked for Summary to switch to the new week on Tuesdays. Before, the current-week panel stayed hidden until a
+night of it synced (Wednesday morning), so Tuesday showed only last week. Now (`server/utils/home-summary.ts`) the
+panel is skipped only on Mondays (when it would be the same week as "Last week"). With no night synced yet it is
+titled "This week (start – end)", every tile reads Tonight / To come (or the planned closure/buyout/event), there are
+no stat tiles, and the headline is "A new week starts tonight" (or "No night of this week has synced yet" if the sync
+is late on a later day), plus ", with a $X dine-in goal" for owner/GM (sum of the week's open nights' dollar targets).
+An unstarted week's strip uses the sales caption for owner/GM. Verified locally with `/?asOf=` on Mon Jul 27 (last
+week only), Tue Jul 28 (new week first, then last week), Wed Jul 29 (unchanged "so far" panel). Typecheck count
+unchanged (259).
