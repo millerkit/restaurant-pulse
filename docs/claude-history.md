@@ -6999,3 +6999,7 @@ Room covers (48–66, June highest) is already under 70, so the 2027 food/bevera
 were identical before and after. The cap now matters only for What-If/Breakeven growth and "seats filled" figures.
 Same pull, for reference (average guests a night, Tue/Wed/Thu/Fri/Sat/Sun): Bar 11/14/16/24/23/12, Salon 3/5/5/7.5/9/5
 (nights with any Salon guests only), Chef's Counter 5/8/9/10/11/closed.
+- Same day, Kit: raised to **2.25 turns = 72** (same route, backup
+  `pre-dr-capacity-2026-12-07T16-06-37-678Z.sqlite` taken first). Again no forecast or budget figure moved. A sync at
+  16:04 between the two changes re-priced 72 labor lines (2 hours figures updated), lifting 2027 net income from
+  $37,432 to $38,514; unrelated to capacity.

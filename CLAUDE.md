@@ -39,7 +39,7 @@ Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends
   Kit dates payroll JEs on payday (Toast Payroll withdraws the Wednesday before).
 - **Owner pay**: Executive Chef and Business Manager accounts are `is_owner_compensation` (Settings ›
   Staff & Pay Rules); the GM is a hired market-rate role (not owner pay).
-- **Areas** (`capacity_areas`): Dining Room (32 seats × 2.19 turns = 70 a night since 2026-12-07; busiest regular night 68), Bar, Salon, Chef's Counter (6 seats × 2 turns, max 12; $190
+- **Areas** (`capacity_areas`): Dining Room (32 seats × 2.25 turns = 72 a night since 2026-12-07; busiest regular night 68), Bar, Salon, Chef's Counter (6 seats × 2 turns, max 12; $190
   prix fixe Tue–Sat; **closed Tuesdays from 2026-12-01**, 85% recapture; **never opens Sundays**, `shared/utils/area-hours.ts`, which also holds the closure-uplift math used by the server and the Capacity/Settings pages), Outdoor (closed Nov–Apr). One-off nights an area shouldn't count in the Covers & Spend trend go in `area_night_exclusions` (Settings › Restaurant Setup › Skipped nights).
   Toast table names map to areas: banquette 1–7 and 20s → Dining Room, 30s/40s → Salon, 50s → Outdoor,
   B# → Bar, C# → Chef's Counter.
