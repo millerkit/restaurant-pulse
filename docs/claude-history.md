@@ -7074,3 +7074,8 @@ year / this year as % of a typical month, each with a paragraph of notes) were r
 
 Verified locally (light and dark, hover detail, empty cells; local QBO sales cover only May–Jul 2026, so the headline was
 checked with sample series: sensible sentences, and none when data is thin). Typecheck 254, none in the touched files.
+
+Same day, after seeing it live with production data, Kit: still a lot to process, drop the 2025 rows. The table is now one row
+per measure for the current year (no year column; the year heads the label column). Last year stays in the chart's grey bars
+and in the hover detail. The headline still averages both years, so it now opens "Over the last two years, …" (its figures
+won't match the single-year cells exactly).

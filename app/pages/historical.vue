@@ -115,10 +115,10 @@ const detail = computed(() => {
 
         <div class="table-scroll" @mouseleave="focus = null">
           <table class="season-table">
-            <colgroup><col class="label-col"><col class="year-col"><col v-for="m in MONTHS" :key="m"></colgroup>
+            <colgroup><col class="label-col"><col v-for="m in MONTHS" :key="m"></colgroup>
             <thead>
               <tr class="chart-row" aria-hidden="true">
-                <th class="row-label chart-label" scope="row" colspan="2">
+                <th class="row-label chart-label" scope="row">
                   Sales per night
                   <span class="ref-tick" :style="{ bottom: refLinePx }">100</span>
                 </th>
@@ -143,29 +143,27 @@ const detail = computed(() => {
                 </td>
               </tr>
               <tr class="month-row">
-                <th scope="col"><span class="sr-only">Measure</span></th>
-                <th scope="col"><span class="sr-only">Year</span></th>
+                <th scope="col" class="year-head">{{ historyData.currentYear }}</th>
                 <th v-for="m in MONTHS" :key="m" scope="col">{{ MONTH_ABBR[m - 1] }}</th>
               </tr>
             </thead>
-            <tbody v-for="metric in METRICS" :key="metric.key" class="metric-group">
-              <tr v-for="(y, yi) in years" :key="y">
-                <th v-if="yi === 0" scope="rowgroup" class="row-label" :rowspan="years.length">{{ metric.label }}</th>
-                <th scope="row" class="year">{{ y }}</th>
+            <tbody>
+              <tr v-for="metric in METRICS" :key="metric.key" class="metric-row">
+                <th scope="row" class="row-label">{{ metric.label }}</th>
                 <td
                   v-for="m in MONTHS" :key="m"
-                  :class="{ move: y === historyData.currentYear && m === moveMonth, focused: focus?.month === m && focus.metric === metric.key }"
+                  :class="{ move: m === moveMonth, focused: focus?.month === m && focus.metric === metric.key }"
                   @mouseenter="focus = { metric: metric.key, month: m }"
                   @click="focus = { metric: metric.key, month: m }"
                 >
-                  <template v-if="point(metric.key, y, m)">
+                  <template v-if="point(metric.key, historyData.currentYear, m)">
                     <span
                       class="cell"
                       :class="[
-                        seasonTint(point(metric.key, y, m)!.indexPct).side,
-                        { strong: seasonTint(point(metric.key, y, m)!.indexPct).strong, 'so-far': point(metric.key, y, m)!.inProgress }
+                        seasonTint(point(metric.key, historyData.currentYear, m)!.indexPct).side,
+                        { strong: seasonTint(point(metric.key, historyData.currentYear, m)!.indexPct).strong, 'so-far': point(metric.key, historyData.currentYear, m)!.inProgress }
                       ]"
-                    >{{ Math.round(point(metric.key, y, m)!.indexPct) }}<span v-if="seasonTint(point(metric.key, y, m)!.indexPct).side" class="mark">{{ seasonTint(point(metric.key, y, m)!.indexPct).side === 'up' ? '▲' : '▼' }}</span></span>
+                    >{{ Math.round(point(metric.key, historyData.currentYear, m)!.indexPct) }}<span v-if="seasonTint(point(metric.key, historyData.currentYear, m)!.indexPct).side" class="mark">{{ seasonTint(point(metric.key, historyData.currentYear, m)!.indexPct).side === 'up' ? '▲' : '▼' }}</span></span>
                   </template>
                   <span v-else class="empty">–</span>
                 </td>
@@ -238,15 +236,12 @@ const detail = computed(() => {
 
 .table-scroll { overflow-x: auto; }
 .season-table { width: 100%; min-width: 600px; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
-.label-col { width: 112px; }
-.year-col { width: 40px; }
+.label-col { width: 128px; }
 .season-table th, .season-table td { padding: 3px 2px; text-align: center; font-size: 12.5px; }
 .row-label { text-align: left !important; font-weight: 500; color: var(--ink-2); white-space: nowrap; padding-right: 8px !important; }
-.row-label { vertical-align: top; white-space: normal !important; line-height: 1.3; }
-th.year { font-size: 11.5px; color: var(--ink-3); font-weight: 400; text-align: left; }
+.month-row th.year-head { text-align: left; font-weight: 500; }
 .month-row th { font-size: 11.5px; font-weight: 600; color: var(--ink-3); padding-top: 4px; padding-bottom: 6px; }
-.metric-group tr:first-child th, .metric-group tr:first-child td { border-top: 1px solid var(--hair); padding-top: 7px; }
-.metric-group tr:last-child th, .metric-group tr:last-child td { padding-bottom: 7px; }
+.metric-row th, .metric-row td { border-top: 1px solid var(--hair); padding-top: 6px; padding-bottom: 6px; }
 td.move { border-left: 1.5px dashed var(--ink-3); }
 td { cursor: default; }
 

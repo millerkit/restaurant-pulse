@@ -57,14 +57,14 @@ export function seasonHeadline(revenue: SeasonPoint[], covers: SeasonPoint[], sp
   const slow = sorted.slice(-3).reverse().filter(x => 100 - x.v >= SEASON_MARK_MIN)
   const out: string[] = []
   const busyText = busy.length
-    ? `The busiest months are ${joinNames(busy.map(x => MONTH_FULL[x.month]!))}, ${pctRange(busy.map(x => x.v - 100))} above a typical month`
+    ? `Over the last two years, the busiest months were ${joinNames(busy.map(x => MONTH_FULL[x.month]!))}, ${pctRange(busy.map(x => x.v - 100))} above a typical month`
     : null
   const slowText = slow.length
-    ? `${busyText ? 'the slowest are' : 'The slowest months are'} ${joinNames(slow.map(x => MONTH_FULL[x.month]!))}, ${pctRange(slow.map(x => 100 - x.v))} below`
+    ? `${busyText ? 'the slowest were' : 'Over the last two years, the slowest months were'} ${joinNames(slow.map(x => MONTH_FULL[x.month]!))}, ${pctRange(slow.map(x => 100 - x.v))} below`
     : null
   if (busyText && slowText) out.push(`${busyText}; ${slowText}.`)
   else if (busyText || slowText) out.push(`${busyText ?? slowText}.`)
-  else out.push('Sales per night stay within 5% of a typical month all year.')
+  else out.push('Over the last two years, sales per night stayed within 5% of a typical month all year.')
 
   const spread = (xs: (number | null)[]) => {
     const v = xs.filter((x): x is number => x != null)
