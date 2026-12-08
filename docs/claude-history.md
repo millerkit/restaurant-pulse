@@ -7197,3 +7197,19 @@ cards, colors and icons now read better than prose, so the merged page leans on 
 - 5115 Draft Beverage Supplies counts as beverage cost (it sits under 5100 Beverage COGS); event/catering beverage sales
   count as beverage sales, like food. Catering has no separate beverage cost account.
 - Verified locally with `/?asOf=2026-07-10` (June results) as owner and as Sous Chef (view_as cookie).
+
+## 2026-12-08 — A past-dates-only OpenTable upload hid the book ahead
+
+- After the night-card shading went live, Kit uploaded an export the same morning and saw no shading. A read-only check in
+  production showed that upload (id 17, 8:35 AM) held visits Dec 1 – 6 only; the newest upload with nights ahead was Dec 6's
+  (Nov 22 – Jan 23). `computeBookingPace` took the newest upload as the book, so every night ahead read "not in the upload"
+  (booked null), while Settings said "✓ Up to date" because it judged only the newest upload's time and showed the range of
+  all uploads combined (Jun 20 – Jan 23). History (140 usable past nights, every weekday with a "usually") was fine.
+- `server/utils/booking-pace.ts`: the book is now the newest upload whose range reaches today or later (falling back to the
+  newest); `newestUploadDate` is set when a newer, past-only upload was skipped. Summary's stale line says so ("the Dec 8
+  upload had only past dates; the newest with nights ahead is N days old").
+- Settings card (`app/pages/settings.vue`, `/api/reservations` adds `newestHasUpcoming`, `upcomingUploadedAt`): freshness is the
+  age of the newest upload reaching tonight, threshold 2 days (was 3, now matching `STALE_AFTER_DAYS`); "▲ No nights ahead"
+  when the newest export had only past dates, with a line saying to export from today out a few weeks. The body shows the
+  newest upload's own visit range and the combined range separately. Old "Next 7 Nights on This Week" wording replaced.
+- Verified locally by inserting a temporary past-only `reservation_imports` row (removed afterwards).

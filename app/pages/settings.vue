@@ -22,19 +22,31 @@ const { data: migrations } = await useFetch<MigrationStatus>('/api/settings/migr
 const migrationsPending = computed(() => (migrations.value?.available ? migrations.value.pending : []))
 const fmtDateTime = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
-// OpenTable upload freshness. Booking pace on This Week is only as current as
-// the last upload, so anything older than this many days is flagged.
-const RESERVATIONS_STALE_AFTER_DAYS = 3
+// OpenTable upload freshness. The booking shading on Summary's night cards is only as current as the
+// newest upload that reaches tonight or later, so that one's age is what's judged (2026-12-08: an
+// export of past dates only had read "Up to date" while the book ahead was days old). Same 2 days
+// as STALE_AFTER_DAYS in server/utils/booking-pace.ts.
+const RESERVATIONS_STALE_AFTER_DAYS = 2
 type ReservationsStatus =
   | { hasData: false }
-  | { hasData: true, rows: number, dateFrom: string, dateTo: string, imports: { importedAt: string }[] }
+  | { hasData: true, rows: number, dateFrom: string, dateTo: string, imports: { importedAt: string, dateFrom: string, dateTo: string }[], newestHasUpcoming: boolean, upcomingUploadedAt: string | null }
 const { data: reservations, pending: reservationsPending } = await useFetch<ReservationsStatus>('/api/reservations', { server: false })
 const reservationsLastUpload = computed(() => (reservations.value?.hasData ? reservations.value.imports[0]?.importedAt ?? null : null))
-const reservationsAgeDays = computed(() => {
-  if (!reservationsLastUpload.value) return null
-  return Math.floor((Date.now() - new Date(reservationsLastUpload.value).getTime()) / 86_400_000)
+const daysAgo = (iso: string) => Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)
+const reservationsAgeDays = computed(() => (reservationsLastUpload.value ? daysAgo(reservationsLastUpload.value) : null))
+const reservationsLatestRange = computed(() => (reservations.value?.hasData ? reservations.value.imports[0] ?? null : null))
+// The newest upload had only past dates: the book ahead comes from an older one (or none).
+const reservationsNoUpcoming = computed(() => !!reservations.value?.hasData && !reservations.value.newestHasUpcoming)
+const reservationsUpcomingAgeDays = computed(() => {
+  if (!reservations.value?.hasData) return null
+  const at = reservations.value.upcomingUploadedAt
+  return at ? daysAgo(at) : null
 })
-const reservationsStale = computed(() => reservationsAgeDays.value !== null && reservationsAgeDays.value >= RESERVATIONS_STALE_AFTER_DAYS)
+const reservationsStale = computed(() => {
+  if (!reservations.value?.hasData) return false
+  if (reservations.value.upcomingUploadedAt == null) return true
+  return (reservationsUpcomingAgeDays.value ?? 0) >= RESERVATIONS_STALE_AFTER_DAYS
+})
 const fmtDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 
 </script>
@@ -79,15 +91,20 @@ const fmtDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('
             <span class="settings-card-title">OpenTable reservations</span>
             <span v-if="reservationsPending" class="chip neutral">Checking…</span>
             <span v-else-if="!reservations?.hasData" class="chip warning">▲ No data</span>
+            <span v-else-if="reservationsNoUpcoming && reservationsStale" class="chip warning">▲ No nights ahead</span>
             <span v-else-if="reservationsStale" class="chip warning">▲ Upload due</span>
             <span v-else class="chip good">✓ Up to date</span>
           </div>
           <p v-if="reservations?.hasData && reservationsLastUpload" class="settings-card-body">
             Last uploaded {{ fmtDateTime(reservationsLastUpload) }}<template v-if="reservationsAgeDays">
-              ({{ reservationsAgeDays }} days ago)</template>. Covers {{ fmtDay(reservations.dateFrom) }} – {{ fmtDay(reservations.dateTo) }}, {{ reservations.rows.toLocaleString() }} reservations.
-            <template v-if="reservationsStale"> The “Next 7 Nights” booking pace on This Week is out of date until you upload a fresh export.</template>
+              ({{ reservationsAgeDays }} days ago)</template><template v-if="reservationsLatestRange">, with visits {{ fmtDay(reservationsLatestRange.dateFrom) }} – {{ fmtDay(reservationsLatestRange.dateTo) }}</template>.
+            <template v-if="reservationsNoUpcoming"> That export had only past dates, so the book ahead
+              <template v-if="reservations.upcomingUploadedAt">is from {{ fmtDateTime(reservations.upcomingUploadedAt) }}</template><template v-else>is missing</template>.
+              Export again with dates from today out a few weeks.</template>
+            <template v-else-if="reservationsStale"> Summary's nights ahead show no bookings until you upload a fresh export.</template>
+            All uploads together hold {{ reservations.rows.toLocaleString() }} reservations, {{ fmtDay(reservations.dateFrom) }} – {{ fmtDay(reservations.dateTo) }}.
           </p>
-          <p v-else class="settings-card-body">Upload a reservation export to update the “Next 7 Nights” booking pace on This Week. Every few days at least.</p>
+          <p v-else class="settings-card-body">Upload an OpenTable export (dates from today out a few weeks) so Summary's nights ahead show bookings. Every couple of days.</p>
           <NuxtLink class="settings-btn" to="/reservations">Upload reservations</NuxtLink>
         </div>
 

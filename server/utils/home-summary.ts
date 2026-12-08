@@ -742,7 +742,10 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
     facts.push({ id: `ahead-${p.date}`, section: 'ahead', tone: 'neutral', weight: 0, order: order++, roles: SALES, text: withMoney })
   }
   if (pace?.available && !paceFresh) {
-    facts.push({ id: 'pace-stale', section: 'ahead', tone: 'neutral', weight: 0, order: order++, roles: ALL, text: `Bookings are left off the nights ahead until a fresh OpenTable upload (the last is ${pace.staleDays} days old).` })
+    const why = pace.newestUploadDate
+      ? `the ${shortDate(pace.newestUploadDate)} upload had only past dates; the newest with nights ahead is ${pace.staleDays} days old`
+      : `the last is ${pace.staleDays} days old`
+    facts.push({ id: 'pace-stale', section: 'ahead', tone: 'neutral', weight: 0, order: order++, roles: ALL, text: `Bookings are left off the nights ahead until a fresh OpenTable upload (${why}).` })
   }
 
   const closures = db.prepare('SELECT name, closed_dows AS dows, closed_from AS fromDate FROM capacity_areas WHERE closed_dows IS NOT NULL AND closed_dows != \'\' AND closed_from > ? AND closed_from <= ?')

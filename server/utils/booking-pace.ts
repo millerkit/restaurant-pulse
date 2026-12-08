@@ -13,8 +13,10 @@
 // Further out the book barely predicts covers (backtest 2026-11-05), so only
 // the weekday average is shown there.
 //
-// "Now" is the latest upload's time, not the wall clock: the book is only as
-// fresh as the last export.
+// "Now" is the upload's time, not the wall clock: the book is only as fresh as
+// the export. The upload used is the newest one that reaches tonight or later
+// (2026-12-08): an export of past dates only (e.g. last week's visits) replaces
+// those dates but says nothing about the book ahead, so it must not hide it.
 import type Database from 'better-sqlite3'
 import { MIN_COVERS_FOR_OPEN_DAY } from './core-revenue'
 
@@ -24,7 +26,7 @@ const MAX_NIGHTS_SHOWN = 21
 const ESTIMATE_MAX_DAYS_OUT = 3
 const SAME_WEEKDAY_HISTORY = 6
 const FIT_NIGHTS = 60
-const STALE_AFTER_DAYS = 2
+export const STALE_AFTER_DAYS = 2
 
 type Res = { visitDate: string, size: number, createdAt: string | null, canceledAt: string | null, status: string }
 
@@ -55,7 +57,8 @@ export function computeBookingPace(db: Database.Database, opts: { nights?: numbe
   let rows: Res[]
   try {
     imports = db.prepare('SELECT imported_at AS importedAt, date_from AS dateFrom, date_to AS dateTo FROM reservation_imports ORDER BY id').all() as Import[]
-    latest = imports[imports.length - 1]
+    const todayNow = localParts(new Date()).date
+    latest = [...imports].reverse().find(i => i.dateTo >= todayNow) ?? imports[imports.length - 1]
     rows = db.prepare(`
       SELECT visit_date AS visitDate, size, created_at AS createdAt, canceled_at AS canceledAt, status
       FROM reservations WHERE COALESCE(source, '') <> 'Walk-in'
@@ -171,6 +174,8 @@ export function computeBookingPace(db: Database.Database, opts: { nights?: numbe
     snapshotTime: snap.time,
     uploadedThrough: latest.dateTo,
     staleDays: Math.max(0, daysBetween(snap.date, today)),
+    // The newest upload of all, when it isn't the one used (it holds no nights from tonight on).
+    newestUploadDate: imports[imports.length - 1] !== latest ? localParts(new Date(imports[imports.length - 1]!.importedAt)).date : null,
     staleAfterDays: STALE_AFTER_DAYS,
     estimateMaxDaysOut: ESTIMATE_MAX_DAYS_OUT,
     nights: out

@@ -161,7 +161,9 @@ now". Refuses to run unless `QBO_ENVIRONMENT=production`: **local dev's QBO conn
 visit-date range, no guest PII stored). Booking pace (`computeBookingPace`, 7 nights by default, 14 on Summary's night cards)
 compares the book with the same weekday's last 6 nights at the same days out; history is every past night whose
 newest covering upload was made after it (not just the latest upload's range, fixed 2026-12-07). Bookings only
-improve the covers estimate within ~3 days out. Refresh the upload at least weekly.
+improve the covers estimate within ~3 days out. The book ahead comes from the **newest upload that reaches tonight or later**
+(an export of past dates only can't hide it); stale after 2 days, on Summary and the Settings card alike ("▲ No nights ahead"
+when the newest export had only past dates; 2026-12-08). Export from today out a few weeks, every couple of days.
 
 **Bank register** for the loan reserve: QBO register export (`.xls/.xlsx`) uploaded on Cash & Loans;
 it is the source of truth for `reserve_transfers` (replace through the file's last date; must tie to the
