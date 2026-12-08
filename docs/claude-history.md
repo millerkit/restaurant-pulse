@@ -7185,3 +7185,15 @@ cards, colors and icons now read better than prose, so the merged page leans on 
 - Verified locally on Dec 8 by temporarily treating the month-old upload as fresh (reverted): Wednesday shaded ahead,
   Tuesday "None booked" shaded behind, Thu–Sun plain (too early). The dev server needed a restart after the Nights files
   were deleted (Nitro kept the removed route in its build).
+
+## 2026-12-08 — Summary: beverage cost beside food cost
+
+- Kit asked for beverage cost as a % of beverage sales on Summary's last-month panel for the Sous Chef, Floor Manager and
+  Beverage Director (who had food cost only), and for the owner/GM view to break food and beverage out too.
+- `server/utils/home-summary.ts`: the food-cost rule became `lineCost()`, run for food (5010+5220 over 4010, 4150, 4180,
+  4230, unchanged) and beverage (5110, 5115, 5120, 5125, 5130 over 4022/4024/4026/4028 + 4145/4175/4210). Each is vs. the
+  same accounts' budget (leaf lines), else the month before; tone and note as food cost had. Both are now visible to every
+  role (`ALL`). Owner/GM tile order: Profit, Food & drink (vs. the 32% target), Food cost, Beverage cost, Labor (full width).
+- 5115 Draft Beverage Supplies counts as beverage cost (it sits under 5100 Beverage COGS); event/catering beverage sales
+  count as beverage sales, like food. Catering has no separate beverage cost account.
+- Verified locally with `/?asOf=2026-07-10` (June results) as owner and as Sous Chef (view_as cookie).

@@ -14,11 +14,11 @@
 // Visibility (Kit, 2026-11-17):
 //   owner   - everything, including Cash and loans (reserve, loan payments, gift cards).
 //   gm      - covers, sales vs. goal, spend per guest, month pace, last closed month's profit,
-//             food & drink cost and labor %. Profit matches the owner's figure: non-owners see
+//             food & drink cost and labor %, plus food and beverage cost each vs. plan. Profit matches the owner's figure: non-owners see
 //             owner pay folded into labor, never broken out or removed.
 //   kitchen, floor, beverage - since 2026-12-07 (Kit) the same sales facts as the GM: covers, sales
 //             vs. goal, spend per guest, month pace, special nights' dollars. No profit or cost %
-//             against targets; instead last closed month's food cost % on its own.
+//             against targets; instead last closed month's food and beverage cost % vs. plan (beverage 2026-12-08).
 //
 // Profit and cost percentages are only ever stated for closed, fully synced months: month-to-date
 // P&L is cash basis and understates expenses until the month's bills land.
@@ -120,7 +120,7 @@ export type CashInputs = {
 const ALL: Role[] = ['owner', 'gm', 'kitchen', 'floor', 'beverage']
 // Sales, spend per guest and goals: everyone (Kit, 2026-12-07; they see the Sales pages too).
 const SALES: Role[] = ALL
-// Roles without profit or cost-% access: they get last month's food cost % on its own instead.
+// Roles without profit or cost-% access: they get last month's food and beverage cost % on their own instead.
 const STAFF: Role[] = ['kitchen', 'floor', 'beverage']
 // Profit and cost % vs. targets.
 const MONEY: Role[] = ['owner', 'gm']
@@ -130,6 +130,9 @@ const STEADY_PCT = 0.05 // within ±5% reads as "in line"
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const FOOD_COST_ACCOUNTS = ['5010', '5220'] // same definition as budget-forecast.ts COST_PAIRS
 const FOOD_SALES_ACCOUNTS = ['4010', '4150', '4180', '4230']
+// Beverage: all 51xx costs (5115 draft supplies included) over dine-in, event and catering beverage sales.
+const BEVERAGE_COST_ACCOUNTS = ['5110', '5115', '5120', '5125', '5130']
+const BEVERAGE_SALES_ACCOUNTS = ['4022', '4024', '4026', '4028', '4145', '4175', '4210']
 
 // ---- small helpers --------------------------------------------------------
 function addDays(iso: string, n: number) {
@@ -659,24 +662,28 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
         else facts.push({ id: cat, section: 'lastmonth', tone: 'concern', weight: d, roles: MONEY, text: `${label} was ${pctOne(pct)} of sales in ${prevName}, ${points(d)} above the ${pctOne(b.t)} target.`, stat: stat(`${points(d)} over ${pctOne(b.t)} target`, 'up') })
       }
       costLine('cogs', 'Food & drink cost', 2)
-      costLine('labor', 'Labor cost', 3)
+      costLine('labor', 'Labor cost', 5)
     }
 
-    // Food cost for the kitchen: food costs over all food sales, vs. the month before and the plan.
-    const foodPct = (from: string, to: string, src: 'actual' | 'budget') => {
-      const sales = sumByAccounts(db, FOOD_SALES_ACCOUNTS, from, to, src)
-      return sales > 0 ? sumByAccounts(db, FOOD_COST_ACCOUNTS, from, to, src) / sales : null
-    }
-    const fc = foodPct(prevStart, prevEnd, 'actual')
-    if (fc != null && fc > 0) {
-      const before = prev.m === 1 ? { y: prev.y - 1, m: 12 } : { y: prev.y, m: prev.m - 1 }
-      const beforeStart = `${before.y}-${pad(before.m)}-01`
-      const fcBefore = foodPct(beforeStart, monthEndIso(before.y, before.m), 'actual')
-      const fcPlan = foodPct(prevStart, prevEnd, 'budget')
+    // Food and beverage cost, each over its own sales (food incl. events and catering), vs. the plan,
+    // else the month before. Every role: staff see these instead of the cost-vs-target tiles; the owner
+    // and GM see them beside the combined Food & drink tile (Kit, 2026-12-08).
+    const before = prev.m === 1 ? { y: prev.y - 1, m: 12 } : { y: prev.y, m: prev.m - 1 }
+    const beforeStart = `${before.y}-${pad(before.m)}-01`
+    const beforeName = MONTH_NAMES[before.m - 1]!
+    const lineCost = (id: string, label: string, noun: string, costs: string[], salesAccts: string[], order: number) => {
+      const pctOf = (from: string, to: string, src: 'actual' | 'budget') => {
+        const sales = sumByAccounts(db, salesAccts, from, to, src)
+        return sales > 0 ? sumByAccounts(db, costs, from, to, src) / sales : null
+      }
+      const fc = pctOf(prevStart, prevEnd, 'actual')
+      if (fc == null || !(fc > 0)) return
+      const fcBefore = pctOf(beforeStart, monthEndIso(before.y, before.m), 'actual')
+      const fcPlan = pctOf(prevStart, prevEnd, 'budget')
       const d = fcBefore != null ? fc - fcBefore : 0
-      let text = `Food cost came in at ${pctOne(fc)} of food sales in ${prevName}`
-      if (fcBefore != null && Math.abs(d) >= 0.005) text += `, ${d < 0 ? 'down' : 'up'} from ${pctOne(fcBefore)} in ${MONTH_NAMES[before.m - 1]}`
-      else if (fcBefore != null) text += `, about the same as ${MONTH_NAMES[before.m - 1]}`
+      let text = `${label} came in at ${pctOne(fc)} of ${noun} sales in ${prevName}`
+      if (fcBefore != null && Math.abs(d) >= 0.005) text += `, ${d < 0 ? 'down' : 'up'} from ${pctOne(fcBefore)} in ${beforeName}`
+      else if (fcBefore != null) text += `, about the same as ${beforeName}`
       const vsPlan = fcPlan != null ? fc - fcPlan : 0
       if (fcPlan != null && Math.abs(vsPlan) >= 0.005) text += ` and ${vsPlan > 0 ? `${points(vsPlan)} above` : `${points(vsPlan)} under`} the ${pctOne(fcPlan)} planned`
       text += '.'
@@ -685,10 +692,12 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
       const tone: Tone = gap >= 0.01 ? 'concern' : gap <= -0.005 ? 'good' : 'neutral'
       const note = fcPlan != null
         ? (Math.abs(vsPlan) >= 0.005 ? `${points(vsPlan)} ${vsPlan > 0 ? 'over' : 'under'} ${pctOne(fcPlan)} plan` : `on the ${pctOne(fcPlan)} plan`)
-        : fcBefore != null ? `${MONTH_NAMES[before.m - 1]} was ${pctOne(fcBefore)}` : undefined
+        : fcBefore != null ? `${beforeName} was ${pctOne(fcBefore)}` : undefined
       const dir = Math.abs(gap) >= 0.005 ? (gap > 0 ? 'up' as const : 'down' as const) : undefined
-      facts.push({ id: 'food-cost', primary: true, section: 'lastmonth', tone, weight: Math.abs(vsPlan || d), roles: STAFF, text, stat: { label: 'Food cost', value: pctOne(fc), note, dir, order: 1 } })
+      facts.push({ id, primary: true, section: 'lastmonth', tone, weight: Math.abs(vsPlan || d), roles: ALL, text, stat: { label, value: pctOne(fc), note, dir, order } })
     }
+    lineCost('food-cost', 'Food cost', 'food', FOOD_COST_ACCOUNTS, FOOD_SALES_ACCOUNTS, 3)
+    lineCost('beverage-cost', 'Beverage cost', 'beverage', BEVERAGE_COST_ACCOUNTS, BEVERAGE_SALES_ACCOUNTS, 4)
   }
 
   // ---- Cash and loans (owner only) ----
