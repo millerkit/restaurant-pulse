@@ -134,6 +134,20 @@ const OUTLOOK_KIND: Record<string, string> = {
   budget: 'If the rest of the year hits budget',
   forecast: 'With this month forecast night by night'
 }
+// TEMPORARY (Kit, 2026-12-08; delete after Dec 31, 2026): the latest forecast as if the Jan 1, 2027
+// paycheck (paid Dec 31) were not in 2026, i.e. the 52-paycheck view, in cash terms. Same
+// one-paycheck labor figure as the covenant's 52-paycheck line.
+const noDec31 = computed(() => {
+  const pc = data.value?.covenantScoped.paychecks
+  const fc = outlook.value?.scenarios.find(s => s.key === 'forecast')
+  if (!pc || pc.extra <= 0 || !fc || !data.value) return null
+  const yp = data.value.yearProjection
+  const netIncome = fc.netIncome + pc.extraLabor
+  const cash = netIncome - yp.breakevenNetIncome
+  const withGift = cash + (yp.giftCards ? yp.giftCardCushion : 0)
+  const withDec = withGift + (decEstimate.value?.remainingNet ?? 0)
+  return { paycheck: pc.extraLabor, netIncome, revenue: fc.totals.revenue, cash, withGift, withDec, short: yp.breakevenNetIncome - netIncome }
+})
 const projectedFreeCashFlowForYear = computed<number | null>(() => {
   if (projectedNetIncomeForYear.value === null || !data.value) return null
   return projectedNetIncomeForYear.value - data.value.yearProjection.breakevenNetIncome
@@ -404,6 +418,35 @@ async function submitPlan() {
                       <strong :class="sc.netIncome - data.yearProjection.breakevenNetIncome + data.yearProjection.giftCardCushion + decEstimate.remainingNet >= 0 ? 'pos' : 'neg'">{{ fmt(sc.netIncome - data.yearProjection.breakevenNetIncome + data.yearProjection.giftCardCushion + decEstimate.remainingNet) }}</strong>
                     </div>
                   </template>
+                </template>
+              </div>
+            </div>
+          </div>
+          <div v-if="noDec31" class="hero-row two-up">
+            <div class="hero-card">
+              <div class="hero-top">
+                <span class="period">Latest forecast, without the Dec 31 payroll</span>
+                <span :class="['chip', noDec31.short <= 0 ? 'good' : 'critical']">
+                  {{ noDec31.short <= 0 ? `✓ ${fmt(-noDec31.short)} above needed` : `▲ ${fmt(noDec31.short)} short` }}
+                </span>
+              </div>
+              <div class="outlook-kind">If the Jan 1 paycheck were not paid in {{ YEAR }} (temporary)</div>
+              <div class="figure">{{ fmt(noDec31.netIncome) }}</div>
+              <div class="caption">Net Income · {{ fmt(noDec31.revenue) }} revenue · {{ fmt(noDec31.paycheck) }} paycheck left out</div>
+              <div class="outlook-fcf">
+                <div class="outlook-fcf-row">
+                  <span>Projected year-end cash left after loans</span>
+                  <strong :class="noDec31.cash >= 0 ? 'pos' : 'neg'">{{ fmt(noDec31.cash) }}</strong>
+                </div>
+                <template v-if="data.yearProjection.giftCards">
+                  <div class="outlook-fcf-row with-gift">
+                    <span>With gift card cash</span>
+                    <strong :class="noDec31.withGift >= 0 ? 'pos' : 'neg'">{{ fmt(noDec31.withGift) }}</strong>
+                  </div>
+                  <div v-if="decEstimate" class="outlook-fcf-row with-gift">
+                    <span>With December's expected gift cards</span>
+                    <strong :class="noDec31.withDec >= 0 ? 'pos' : 'neg'">{{ fmt(noDec31.withDec) }}</strong>
+                  </div>
                 </template>
               </div>
             </div>

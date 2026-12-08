@@ -7225,3 +7225,11 @@ each role). Two fixes:
 - **Summary night cards**: three across on a phone left "~113 guests" spilling out of its card; at ≤ 480px "guests" sits
   on its own line.
 Everything else fit (wide tables scroll inside their own box). Same typecheck error count before and after in both files.
+
+## 2026-12-08 — Temporary Cash & Loans card: latest forecast without the Dec 31 payroll
+
+Kit tracked the Latest forecast card before the Jan 1, 2027 payroll moved to Dec 31 (5 December paychecks), so
+`app/pages/cashflow.vue` got a third card (`noDec31`) under Year-End Outlook: the Latest forecast with one paycheck
+added back to Net Income (`covenantScoped.paychecks.extraLabor`, the same one-paycheck figure as the covenant's
+52-paycheck line), then the same cash-left-after-loans / gift card lines. Shown only while the year has a 53rd
+paycheck and a forecast scenario exists. **Temporary: delete the `noDec31` computed and its card after Dec 31, 2026.**

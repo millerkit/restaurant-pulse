@@ -433,6 +433,7 @@ already follows the live forecast) and **Latest forecast** (same, but this month
 projection, food & drink cost scaled with it). Labor, opex and other income/expense stay at budget. The old Recent
 pace card and its ratio were removed as double counting. Math: `app/utils/yearOutlook.ts`. Budget accuracy now lives on
 Forecast Accuracy.
+**Temporary (2026-12-08, delete after Dec 31, 2026):** a third card, "Latest forecast, without the Dec 31 payroll" (`noDec31` in `cashflow.vue`), adds one paycheck back; see history.
 
 ## Where to look
 
