@@ -7213,3 +7213,15 @@ cards, colors and icons now read better than prose, so the merged page leans on 
   when the newest export had only past dates, with a line saying to export from today out a few weeks. The body shows the
   newest upload's own visit range and the combined range separately. Old "Next 7 Nights on This Week" wording replaced.
 - Verified locally by inserting a temporary past-only `reservation_imports` row (removed afterwards).
+
+## Phone layout check before staff rollout — 2026-12-08
+
+Checked every page the GM, Sous Chef, Floor Manager and Beverage Director can open at 375px wide (local dev, "Preview as"
+each role). Two fixes:
+- **Daily Results calendar** made the whole page 495px wide (7 columns of `1fr` can't shrink below "$9,433"). Grid columns
+  are now `minmax(0, 1fr)`; at ≤ 480px cells tighten, amounts show short ("$10.4K", `fmtMoneyShort`, `.amt-full` /
+  `.amt-short` toggled by CSS), the profit view drops the word "margin", and the card's side padding shrinks. The stale
+  "(set on the This Week page)" note now says Settings and is one line.
+- **Summary night cards**: three across on a phone left "~113 guests" spilling out of its card; at ≤ 480px "guests" sits
+  on its own line.
+Everything else fit (wide tables scroll inside their own box). Same typecheck error count before and after in both files.

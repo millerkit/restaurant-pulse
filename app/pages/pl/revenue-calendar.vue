@@ -42,6 +42,14 @@ function fmtMoney0(n: number): string {
 function fmtMoneySigned(n: number): string {
   return `${n >= 0 ? '+' : '−'}${fmtMoney0(Math.abs(n))}`
 }
+// Phone-width calendar cells (~40px) can't fit "$10,432": "$10.4K" instead (CSS picks .amt-full or .amt-short).
+function fmtMoneyShort(n: number): string {
+  const a = Math.abs(n)
+  return a >= 1000 ? `$${(a / 1000).toFixed(1)}K` : `$${Math.round(a)}`
+}
+function fmtMoneyShortSigned(n: number): string {
+  return `${n >= 0 ? '+' : '−'}${fmtMoneyShort(n)}`
+}
 
 // Two tabs, folded onto one page 2026-09-22 (previously two separate pages,
 // Revenue Calendar and Nightly Margin) — both are the same "operating day vs.
@@ -346,7 +354,7 @@ function refreshBoth() {
       <!-- ============================== Revenue tab ============================== -->
       <section v-if="view === 'revenue'">
         <div class="section-head">
-          <div class="section-note">Percentage is the change vs. {{ revenueComparisonLabel }} (set on the This Week page); the dollar figure below it is that day's actual revenue, not the size of the change. Days before the location move (Jun 20, 2026) have no goal to compare against and are left blank.</div>
+          <div class="section-note">Percentage is the change vs. {{ revenueComparisonLabel }} (set in Settings); the dollar figure is that day's sales.</div>
         </div>
 
         <div v-if="revCalendarView" class="drill-card">
@@ -370,12 +378,12 @@ function refreshBoth() {
                   <div class="day-num">{{ cell.day }}</div>
                   <template v-if="cell.status === 'event'">
                     <span class="cell-delta">★ Event</span>
-                    <div class="cell-amount">${{ Math.round(cell.eventRevenue ?? 0).toLocaleString() }}</div>
+                    <div class="cell-amount"><span class="amt-full">${{ Math.round(cell.eventRevenue ?? 0).toLocaleString() }}</span><span class="amt-short">{{ fmtMoneyShort(cell.eventRevenue ?? 0) }}</span></div>
                   </template>
                   <span v-else-if="cell.status === 'closed'" class="cell-closed">Closed · {{ cell.closedName }}</span>
                   <template v-else-if="cell.actual !== null">
                     <span class="cell-delta">{{ (cell.deltaPct ?? 0) >= 0 ? '▲' : '▼' }} {{ Math.abs(cell.deltaPct ?? 0).toFixed(0) }}%</span>
-                    <div class="cell-amount">${{ Math.round(cell.actual).toLocaleString() }}</div>
+                    <div class="cell-amount"><span class="amt-full">${{ Math.round(cell.actual).toLocaleString() }}</span><span class="amt-short">{{ fmtMoneyShort(cell.actual) }}</span></div>
                   </template>
                 </template>
               </div>
@@ -452,8 +460,8 @@ function refreshBoth() {
                   <template v-if="cell">
                     <div class="day-num">{{ cell.day }}</div>
                     <template v-if="cell.profit !== null">
-                      <span class="cell-delta">{{ cell.status === 'severe' ? '⚠ ' : '' }}{{ fmtMoneySigned(cell.profit) }}</span>
-                      <div class="cell-amount">{{ (cell.marginPct ?? 0).toFixed(0) }}% margin</div>
+                      <span class="cell-delta">{{ cell.status === 'severe' ? '⚠ ' : '' }}<span class="amt-full">{{ fmtMoneySigned(cell.profit) }}</span><span class="amt-short">{{ fmtMoneyShortSigned(cell.profit) }}</span></span>
+                      <div class="cell-amount">{{ (cell.marginPct ?? 0).toFixed(0) }}%<span class="amt-full"> margin</span></div>
                     </template>
                   </template>
                 </div>
@@ -591,7 +599,7 @@ function refreshBoth() {
 /* ---------- calendar (shared between the Revenue and Margin tabs) ---------- */
 .calendar-weekday-header-row {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
   padding: 0 2px;
 }
@@ -605,7 +613,7 @@ function refreshBoth() {
 }
 .calendar-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
 }
 .calendar-cell {
@@ -619,7 +627,17 @@ function refreshBoth() {
 }
 .calendar-cell.blank { background: transparent; }
 .calendar-cell.no-data, .calendar-cell.closed { background: transparent; border: 1px dashed var(--hair); }
-.cell-closed { font-size: 12px; color: var(--ink-3); }
+.cell-closed { font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
+.amt-short { display: none; }
+@media (max-width: 480px) {
+  .calendar-weekday-header-row, .calendar-grid:not(.mini) { gap: 3px; }
+  .calendar-cell:not(.mini) { padding: 5px 3px; min-height: 54px; border-radius: 7px; gap: 2px; }
+  .drill-card:has(> .calendar-grid) { padding-left: 10px; padding-right: 10px; }
+  .calendar-cell .cell-delta, .calendar-cell .cell-amount { font-size: 9.5px; white-space: nowrap; letter-spacing: -0.03em; }
+  .cell-closed { font-size: 9.5px; }
+  .amt-full { display: none; }
+  .amt-short { display: inline; }
+}
 .calendar-cell.future { opacity: 0.6; background: transparent; border: 1px dashed var(--hair); }
 .calendar-cell .day-num { font-size: 11px; font-weight: 700; color: var(--ink-3); }
 .calendar-cell .cell-delta { font-size: 10.5px; font-weight: 800; }

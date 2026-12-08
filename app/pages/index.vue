@@ -319,4 +319,8 @@ async function saveNote() {
   .headline.lead { font-size: 18px; }
   .item { font-size: 14.5px; }
 }
+/* Phones: three cards across leave ~100px each, too narrow for "~113 guests" on one line. */
+@media (max-width: 480px) {
+  .night-unit { display: block; margin-left: 0; }
+}
 </style>
