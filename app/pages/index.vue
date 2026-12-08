@@ -8,10 +8,18 @@ import site from '~/config/site.json'
 useHead({ title: `${site.restaurantName} — Summary` })
 
 type Tone = 'good' | 'neutral' | 'concern'
-type Night = { date: string, short: string, status: 'up' | 'on' | 'down' | 'event' | 'closed' | 'none' | 'upcoming', value: string, detail: string, sub?: string }
+// One night's card, built server-side (NightCard in server/utils/home-summary.ts).
+type Night = {
+  date: string, day: string, dateLabel: string, tag: 'Tonight' | 'Tomorrow' | null,
+  state: 'played' | 'upcoming' | 'closed' | 'missing', tone: 'good' | 'concern' | 'serious' | 'neutral' | 'event',
+  value: string, unit?: string, mark?: string, line?: string, chip?: { cls: string, label: string }, subs: string[], detail: string
+}
 type Item = { tone: Tone, text: string }
 type Stat = { tone: Tone, label: string, value: string, note?: string, dir?: 'up' | 'down' }
-type Week = { key: 'thisweek' | 'week', title: string, start: string, end: string, headline: string, link: { to: string, label: string } | null, nights: { basis: 'sales' | 'covers', items: Night[] }, stats: Stat[], items: Item[] }
+type Week = {
+  key: 'thisweek' | 'nextweek' | 'week', kind: 'current' | 'future' | 'past', pill: string, title: string, start: string, end: string,
+  headline: string | null, link: { to: string, label: string } | null, nights: Night[] | null, stats: Stat[], items: Item[]
+}
 type Payload = {
   today: string
   toastThrough: string | null
@@ -39,26 +47,13 @@ const TONE_MARK: Record<Tone, { icon: string, label: string }> = {
   neutral: { icon: '•', label: 'For information' },
   concern: { icon: '⚠', label: 'Worth a look' }
 }
-const NIGHT_MARK: Record<Night['status'], { icon: string, cls: string }> = {
-  up: { icon: '▲', cls: 'good' },
-  on: { icon: '✓', cls: 'good' },
-  down: { icon: '▼', cls: 'warning' },
-  event: { icon: '★', cls: 'event' },
-  closed: { icon: '◦', cls: 'neutral' },
-  none: { icon: '', cls: 'neutral' },
-  upcoming: { icon: '', cls: 'upcoming' }
-}
 // A tile's mark: its direction when it has one, else the tone's own (✓ / ⚠); color always pairs with it.
 function statMark(s: Stat) {
   if (s.dir) return s.dir === 'up' ? '▲' : '▼'
   return s.tone === 'good' ? '✓' : s.tone === 'concern' ? '⚠' : ''
 }
-// The strip's one-line key: only the marks that actually appear.
-function stripKey(w: Week) {
-  const parts = [w.nights.basis === 'sales' ? 'Dine-in sales vs. each night’s goal' : 'Guests each night vs. expected for that weekday']
-  if (w.nights.items.some(n => n.status === 'event')) parts.push('★ special night')
-  return parts.join(' · ')
-}
+// The first week panel with a headline leads the page (bigger type).
+const leadKey = computed(() => data.value?.weeks.find(w => w.headline)?.key)
 
 // Owners' note (owner-only editing; everyone sees it).
 const editing = ref(false)
@@ -129,17 +124,17 @@ async function saveNote() {
           <div class="main-col">
             <p v-if="!data.weeks.length" class="headline">There isn’t enough synced data yet to summarize a week.</p>
 
-            <!-- This week so far, then last week: headline, key numbers, night strip, anything else worth saying -->
-            <section v-for="(w, wi) in data.weeks" :key="w.key" :class="['block', 'week-panel', w.key === 'thisweek' ? 'current' : 'past', { first: wi === 0 }]">
+            <!-- This week, next week, then last week (headline and tiles only): night cards for the first two -->
+            <section v-for="(w, wi) in data.weeks" :key="w.key" :class="['block', 'week-panel', w.kind, { first: wi === 0 }]">
               <div class="block-head">
                 <div class="week-title">
                   <h2>{{ w.title }}</h2>
-                  <span v-if="w.key === 'thisweek'" class="week-pill live"><span class="live-dot" aria-hidden="true" />In progress</span>
-                  <span v-else class="week-pill">Complete</span>
+                  <span v-if="w.kind === 'current'" class="week-pill live"><span v-if="w.pill === 'In progress'" class="live-dot" aria-hidden="true" />{{ w.pill }}</span>
+                  <span v-else :class="['week-pill', w.kind === 'future' && 'future']">{{ w.pill }}</span>
                 </div>
                 <NuxtLink v-if="w.link" :to="w.link.to" class="more">{{ w.link.label }} →</NuxtLink>
               </div>
-              <p :class="['headline', { lead: wi === 0 }]">{{ w.headline }}</p>
+              <p v-if="w.headline" :class="['headline', { lead: w.key === leadKey }]">{{ w.headline }}</p>
 
               <div v-if="w.stats.length" class="stats">
                 <div v-for="st in w.stats" :key="st.label" :class="['stat', st.tone]">
@@ -152,14 +147,19 @@ async function saveNote() {
                 </div>
               </div>
 
-              <div class="nights" role="list" :aria-label="`${w.title}: ${stripKey(w)}`">
-                <div v-for="n in w.nights.items" :key="n.date" :class="['night', `is-${NIGHT_MARK[n.status].cls}`, { upcoming: n.status === 'upcoming', tonight: n.status === 'upcoming' && n.value === 'Tonight' }]" role="listitem" :title="n.detail" :aria-label="n.detail">
-                  <span class="night-day">{{ n.short }}</span>
-                  <span :class="['night-value', NIGHT_MARK[n.status].cls]"><span v-if="NIGHT_MARK[n.status].icon" aria-hidden="true">{{ `${NIGHT_MARK[n.status].icon}\u00a0` }}</span>{{ n.value }}</span>
-                  <span v-if="n.sub" class="night-sub">{{ n.sub }}</span>
+              <div v-if="w.nights" class="night-row" role="list" :aria-label="w.title">
+                <div v-for="n in w.nights" :key="n.date" :class="['night', `is-${n.state}`, `tone-${n.tone}`, { tonight: n.tag === 'Tonight' }]" role="listitem" :title="n.detail">
+                  <div class="night-head">
+                    <span class="night-day">{{ n.day }}</span>
+                    <span class="night-date">{{ n.dateLabel }}</span>
+                    <span v-if="n.tag" class="night-tag">{{ n.tag }}</span>
+                  </div>
+                  <div v-if="n.value" :class="['night-value', { quiet: n.state === 'closed' || n.state === 'missing' }]">{{ n.value }}<span v-if="n.unit" class="night-unit">{{ n.unit }}</span></div>
+                  <span v-if="n.chip" :class="['chip', n.chip.cls]">{{ n.chip.label }}</span>
+                  <div v-if="n.line" :class="['night-line', n.state === 'played' && n.tone]"><span v-if="n.mark" class="night-mark" aria-hidden="true">{{ n.mark }}</span>{{ n.line }}</div>
+                  <div v-for="sub in n.subs" :key="sub" class="night-sub">{{ sub }}</div>
                 </div>
               </div>
-              <div class="strip-note">{{ stripKey(w) }}</div>
 
               <ul v-if="w.items.length" class="items">
                 <li v-for="(it, i) in w.items" :key="i" :class="['item', it.tone]">
@@ -205,7 +205,7 @@ async function saveNote() {
         </div>
 
         <p class="footnote">
-          Updated each night from QuickBooks, Toast and OpenTable.
+          Updated each night from QuickBooks, Toast and OpenTable. Nights to come: expected guests and sales from recent same-weekday nights and the latest bookings.
         </p>
       </div>
     </template>
@@ -257,25 +257,39 @@ async function saveNote() {
 /* Panels, pills and stat tiles are shared (app/assets/css/main.css); page-specific touches below. */
 .week-panel.current .week-title h2 { color: var(--accent-text); }
 
-/* Night strip: each night tinted by how it went, always with its ▲ ▼ ✓ mark. */
-.nights { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+/* Night cards: Tue–Sun in the same columns in every week. A played night is tinted by how it went
+   (always beside its ✓ ▲ ▼ mark); a night to come is open; next week's are dashed. */
+.night-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
 .night {
-  background: var(--surface); border: 1px solid transparent; border-radius: 12px; padding: 8px 4px;
-  text-align: center; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  background: var(--surface); border: 1px solid var(--hair); border-radius: 13px; padding: 9px 9px 10px;
+  display: flex; flex-direction: column; gap: 4px; min-width: 0;
 }
-.night.is-good { background: color-mix(in srgb, var(--good) 11%, var(--surface)); }
-.night.is-warning { background: color-mix(in srgb, var(--warning) 11%, var(--surface)); }
-.night-day { font-size: 11px; font-weight: 700; color: var(--ink-3); letter-spacing: 0.04em; text-transform: uppercase; }
-.night-value { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.night-value.good { color: var(--good-text); }
-.night-value.warning { color: var(--warning-text); }
-.night-value.event, .night-value.neutral { color: var(--ink-2); }
-.night-sub { font-size: 11px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.night.upcoming { background: transparent; border: 1px dashed color-mix(in srgb, var(--ink) 18%, transparent); }
-.night-value.upcoming { color: var(--ink-3); font-weight: 600; }
-.night.tonight { border: 1.5px solid var(--accent); background: var(--surface); }
-.night.tonight .night-day, .night.tonight .night-value { color: var(--accent-text); }
-.strip-note { font-size: 11.5px; color: var(--ink-3); margin-top: 8px; }
+.night.is-played.tone-good { background: color-mix(in srgb, var(--good) 18%, var(--surface)); border-color: color-mix(in srgb, var(--good) 45%, transparent); }
+.night.is-played.tone-concern { background: color-mix(in srgb, var(--warning) 18%, var(--surface)); border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
+.night.is-played.tone-event { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); border-color: transparent; }
+.week-panel.future .night { background: transparent; border-style: dashed; border-color: color-mix(in srgb, var(--ink) 16%, transparent); }
+/* Nights to come, shaded by how the book looks against what's usually booked by now (always beside the
+   card's ▲ ✓ ▼ ⚠ chip). Same tints as played nights; well behind takes the deeper shortfall step. */
+.night.is-upcoming.tone-good, .week-panel.future .night.is-upcoming.tone-good { background: color-mix(in srgb, var(--good) 18%, var(--surface)); border: 1px solid color-mix(in srgb, var(--good) 45%, transparent); }
+.night.is-upcoming.tone-concern, .week-panel.future .night.is-upcoming.tone-concern { background: color-mix(in srgb, var(--warning) 18%, var(--surface)); border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); }
+.night.is-upcoming.tone-serious, .week-panel.future .night.is-upcoming.tone-serious { background: color-mix(in srgb, var(--shortfall) 22%, var(--surface)); border: 1px solid color-mix(in srgb, var(--shortfall-deep) 50%, transparent); }
+.night.tonight.tone-good, .night.tonight.tone-concern, .night.tonight.tone-serious { border: 1.5px solid var(--accent); }
+.night.tonight { border: 1.5px solid var(--accent); }
+.night-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.night-day { font-size: 11px; font-weight: 700; color: var(--ink-3); letter-spacing: 0.05em; text-transform: uppercase; }
+.night-date { font-size: 11px; color: var(--ink-3); }
+.night-tag { font-size: 10.5px; font-weight: 700; color: var(--accent-text); margin-left: auto; }
+.night-value { font-size: 17px; font-weight: 750; white-space: nowrap; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.night-value.quiet { color: var(--ink-3); font-weight: 600; font-size: 15px; }
+.night-unit { font-size: 12px; font-weight: 600; color: var(--ink-3); letter-spacing: 0; margin-left: 4px; }
+.night-line { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.night-line.good { color: var(--good-text); }
+.night-line.concern { color: var(--warning-text); }
+.night-mark { margin-right: 4px; }
+.night-sub { font-size: 11.5px; color: var(--ink-3); line-height: 1.35; overflow-wrap: anywhere; }
+.night .chip { align-self: flex-start; white-space: normal; }
+.chip.event { color: var(--ink); background: color-mix(in srgb, var(--accent) 22%, var(--surface-alt)); }
+.chip.neutral { color: var(--ink-2); background: var(--surface-alt); }
 
 /* Side column: each section its own card. */
 .block.side { border: 1px solid var(--hair); border-radius: 18px; padding: 14px 16px 16px; }
@@ -301,7 +315,7 @@ async function saveNote() {
 
 .footnote { font-size: 12px; color: var(--ink-3); margin: 28px 0 0; line-height: 1.5; }
 @media (max-width: 760px) {
-  .nights { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .night-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .headline.lead { font-size: 18px; }
   .item { font-size: 14.5px; }
 }

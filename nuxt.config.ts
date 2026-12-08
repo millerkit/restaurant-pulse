@@ -1,5 +1,10 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
+  // Nights (owner/GM) and Kitchen Nights were merged into Summary on 2026-12-08; old links land there.
+  routeRules: {
+    '/this-week': { redirect: '/' },
+    '/kitchen-week': { redirect: '/' }
+  },
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
   css: ['~/assets/css/main.css'],

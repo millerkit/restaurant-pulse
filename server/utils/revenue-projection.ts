@@ -71,7 +71,7 @@ export function computeRevenueProjection(db: Db, year: number, month: number) {
     if (same.length < MIN_HISTORY) return null
     const revenue = same.reduce((s, h) => s + h.revenue, 0) / same.length
     const covers = same.reduce((s, h) => s + h.covers, 0) / same.length
-    return { revenue, revenuePerCover: covers > 0 ? revenue / covers : 0, nights: same.length }
+    return { revenue, covers, revenuePerCover: covers > 0 ? revenue / covers : 0, nights: same.length }
   }
 
   const pace = computeBookingPace(db)
@@ -84,7 +84,7 @@ export function computeRevenueProjection(db: Db, year: number, month: number) {
     const normal = weekdayNormal(d)
     // Catering runs alongside normal service: projected as a normal night, event revenue shown beside it.
     if (planned && planned.kind !== 'catering') {
-      nights.push({ date: d, expected: planned.expectedRevenue, normalRevenue: normal?.revenue ?? null, bookingAdjustment: 0, special: planned, eventRevenue: planned.eventRevenue })
+      nights.push({ date: d, expected: planned.expectedRevenue, expectedCovers: null as number | null, normalRevenue: normal?.revenue ?? null, bookingAdjustment: 0, special: planned, eventRevenue: planned.eventRevenue })
       continue
     }
     let bookingAdjustment = 0
@@ -95,6 +95,8 @@ export function computeRevenueProjection(db: Db, year: number, month: number) {
     nights.push({
       date: d,
       expected: normal ? Math.max(0, normal.revenue + bookingAdjustment) : null,
+      // Guests: the booking estimate where there is one (within ~3 days), else the weekday's normal night.
+      expectedCovers: p?.estimate != null ? p.estimate : normal ? Math.round(normal.covers) : null,
       normalRevenue: normal?.revenue ?? null,
       bookingAdjustment,
       special: planned,

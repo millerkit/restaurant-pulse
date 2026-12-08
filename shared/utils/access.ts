@@ -9,20 +9,19 @@
 //   gm      - read-only: This Week (with cost pace and budget runway), Daily Results (sales and
 //             profit views), Covers & Spend, Seasonal Trends, Budget Check, Kitchen Hours & Cost
 //             with dollars. Owner compensation is withheld server-side (see the redactions).
-//   floor   - the Floor Manager (2026-11-17): exactly what kitchen sees (Summary, This Week for the
-//             kitchen), except FOH Hours (/foh-hours) in place of Kitchen Hours & Cost. FOH Hours includes
+//   floor   - the Floor Manager (2026-11-17): exactly what kitchen sees (Summary), except FOH Hours (/foh-hours) in place of Kitchen Hours & Cost. FOH Hours includes
 //             sales per server (Toast's Employee productivity figures): Kit decided the GM and the Floor
 //             Manager both see those dollars. Not allowed on /api/dashboard, /api/kitchen-labor or
 //             anything with pay.
-//   beverage - the Beverage Director (Katie, 2026-12-07): the Floor Manager's Home pages (Summary,
-//             This Week for the kitchen) without FOH Hours, plus the Sales pages below.
+//   beverage - the Beverage Director (Katie, 2026-12-07): Summary and the Sales pages below.
 //   Sales pages (2026-12-07, Kit): every role sees Covers & Spend, Seasonal Trends and the sales
 //             view of Daily Results (SALES_PAGES / SALES_API), and Top Sellers (added the same day). Daily Results' profit view
 //             (/api/nightly-margin: an average wage rate and fixed labor) stays owner/GM only.
-//   kitchen - read-only: This Week for the kitchen (covers and bookings only, /kitchen-week) and
-//             Kitchen Hours & Cost, percentages and hours only (forced server-side, see
-//             server/api/kitchen-labor.get.ts). Not allowed on /api/dashboard or /api/booking-pace
-//             (budgets, cost pace); /api/kitchen-week selects only covers.
+//   kitchen - read-only: Summary and Kitchen Hours & Cost, percentages and hours only (forced
+//             server-side, see server/api/kitchen-labor.get.ts). Not allowed on /api/dashboard (budgets,
+//             cost pace).
+//   The Nights pages (/this-week, /kitchen-week) were merged into Summary on 2026-12-08; their
+//   addresses redirect to / (nuxt.config.ts routeRules).
 // Default deny: anything not listed here is owner-only.
 
 export type Role = 'owner' | 'gm' | 'kitchen' | 'floor' | 'beverage'
@@ -37,10 +36,10 @@ export const ROLE_LABELS: Record<Role, string> = {
 
 const SALES_PAGES = ['/capacity', '/pl/revenue-calendar', '/historical', '/top-sellers']
 const PAGES: Record<Exclude<Role, 'owner'>, string[]> = {
-  gm: ['/', '/this-week', ...SALES_PAGES, '/kitchen-labor', '/foh-hours', '/budget'],
-  kitchen: ['/', '/kitchen-week', ...SALES_PAGES, '/kitchen-labor'],
-  floor: ['/', '/kitchen-week', ...SALES_PAGES, '/foh-hours'],
-  beverage: ['/', '/kitchen-week', ...SALES_PAGES]
+  gm: ['/', ...SALES_PAGES, '/kitchen-labor', '/foh-hours', '/budget'],
+  kitchen: ['/', ...SALES_PAGES, '/kitchen-labor'],
+  floor: ['/', ...SALES_PAGES, '/foh-hours'],
+  beverage: ['/', ...SALES_PAGES]
 }
 
 // Read-only API prefixes (matched exactly or as a path prefix). Anything with a
@@ -53,14 +52,14 @@ const SALES_API = ['/api/pl', '/api/capacity', '/api/item-sales']
 const API_GET: Record<Exclude<Role, 'owner'>, string[]> = {
   gm: [
     ...COMMON_GET,
-    ...SALES_API, '/api/dashboard', '/api/booking-pace',
+    ...SALES_API, '/api/dashboard',
     '/api/kitchen-labor', '/api/foh-hours', '/api/nightly-margin',
     // Budget Check
     '/api/budget/targets', '/api/budget/actuals', '/api/budget/overspending-detail'
   ],
-  kitchen: [...COMMON_GET, ...SALES_API, '/api/kitchen-labor', '/api/kitchen-week'],
-  floor: [...COMMON_GET, ...SALES_API, '/api/kitchen-week', '/api/foh-hours'],
-  beverage: [...COMMON_GET, ...SALES_API, '/api/kitchen-week']
+  kitchen: [...COMMON_GET, ...SALES_API, '/api/kitchen-labor'],
+  floor: [...COMMON_GET, ...SALES_API, '/api/foh-hours'],
+  beverage: [...COMMON_GET, ...SALES_API]
 }
 // Writes a non-owner may make: the "Sync now" button in the page header (not for the Sous Chef,
 // 2026-11-09), and /api/view-as, whose handler itself only honors a real owner.

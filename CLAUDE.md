@@ -21,7 +21,7 @@ The app's wording is plain; `schema.sql`, the code and the archive use older nam
 COGS = "Food & drink cost"; Opex = "operating expenses"; benchmark = "target"; Free Cash Flow = "cash left
 after loans"; Debt Service = "loan payments"; DSCR = "loan coverage ratio"; EBITDA = "operating profit
 before interest & depreciation". Net Income and Prime cost are unchanged. Old page names: Weekly
-Performance → This Week → Nights (2026-12-07; route still `/this-week`), Revenue/Margin Calendar → Daily Results, Budget Pace → Budget Check, Edit Budget →
+Performance → This Week → Nights → merged into Summary (2026-12-08; `/this-week` and `/kitchen-week` redirect to `/`), Revenue/Margin Calendar → Daily Results, Budget Pace → Budget Check, Edit Budget →
 Budget, Revenue → Sales Plan, Labor → Staffing Plan, Kitchen Labor → Kitchen Hours & Cost, Staff Hours →
 Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends, Revenue Modeling → What-If.
 
@@ -113,13 +113,12 @@ Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends
   `fly secrets unset NUXT_BASIC_AUTH_BACKSTOP` afterwards. Local dev always uses Basic Auth. Cloudflare's
   allow-list is edited in Cloudflare.
 - **Roles** (`user_roles`, `shared/utils/access.ts`, default deny, enforced on pages and API routes):
-  Everyone lands on Home › Summary (`/`, `roleHome`). `owner` = everything; `gm` = read-only Nights, Daily Results, Covers &
+  Everyone lands on Home › Summary (`/`, `roleHome`). `owner` = everything; `gm` = read-only Daily Results, Covers &
   Spend, Seasonal Trends, Budget Check, Kitchen Hours & Cost with dollars, FOH Hours, plus "Sync now"; `kitchen` =
-  Kitchen Nights (`/kitchen-week`, covers only) and Kitchen Hours & Cost as percentages/hours only;
-  `floor` (Floor Manager, 2026-11-17) = exactly the kitchen view (Summary, Kitchen Nights) with FOH Hours
+  Summary and Kitchen Hours & Cost as percentages/hours only;
+  `floor` (Floor Manager, 2026-11-17) = exactly the kitchen view (Summary) with FOH Hours
   (`/foh-hours`) in place of Kitchen Hours & Cost; no Sync now.
-  `beverage` (Beverage Director, Katie, 2026-12-07, migration 0031) = the Floor Manager's Home pages (Summary,
-  Kitchen Nights) without FOH Hours; no Sync now.
+  `beverage` (Beverage Director, Katie, 2026-12-07, migration 0031) = Summary without FOH Hours; no Sync now.
   **Sales pages for everyone (Kit, 2026-12-07)**: kitchen, floor and beverage also see Covers & Spend, Seasonal Trends, Top Sellers and
   Daily Results' sales view (`SALES_PAGES`/`SALES_API`); its profit view (`/api/nightly-margin`, reveals an average wage
   rate) stays owner/GM only, and `/api/pl` still blanks P&L totals and cost targets for non-owners.
@@ -159,7 +158,7 @@ now". Refuses to run unless `QBO_ENVIRONMENT=production`: **local dev's QBO conn
   (event sales, core under 25% of goal) gets its own treatment (`isEventNight`).
 
 **OpenTable**: no API; CSV export uploaded on Settings/Reservations (`reservations` table, replace by
-visit-date range, no guest PII stored). Booking pace (`computeBookingPace`, 7 nights by default, 14 on Nights)
+visit-date range, no guest PII stored). Booking pace (`computeBookingPace`, 7 nights by default, 14 on Summary's night cards)
 compares the book with the same weekday's last 6 nights at the same days out; history is every past night whose
 newest covering upload was made after it (not just the latest upload's range, fixed 2026-12-07). Bookings only
 improve the covers estimate within ~3 days out. Refresh the upload at least weekly.
@@ -224,7 +223,7 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   + each remaining night's recent weekday average or special-night amount, nudged by bookings for the
   next ~3 days), used for Projected on the Sales Plan and Budget pages (`app/utils/revenueProjection.ts`).
 - **Weekly goal**: `weekly_revenue_benchmark` (Settings) × each weekday's real share of a week since the
-  move (`server/utils/weekly-targets.ts`, with weekly-closure adjustments) drives Nights' targets and
+  move (`server/utils/weekly-targets.ts`, with weekly-closure adjustments) drives each night's goal on Summary's night cards and
   the Revenue Calendar.
 - **Staffing Plan** (`shared/utils/labor-model.ts`, re-exported from `app/utils/laborModel.ts`): weekly rates/hours/salaries × that month's Fridays,
   first-paycheck dates, taxable tips per payroll for SS/Medicare (rates locked at 6.2%/1.45%), role
@@ -266,14 +265,16 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   `--shortfall-deep` for adjacent severity steps; budget rows shade by `varianceTint()` (pale green
   capped, red darkens with materiality).
 - Status colors and tokens live in `app/assets/css/main.css` (light and dark), as do the shared period panels
-  (`.week-panel` current/past/future, `.week-pill`) and stat tiles (`.stats`/`.stat`) used by Summary and Nights.
+  (`.week-panel` current/past/future, `.week-pill`) and stat tiles (`.stats`/`.stat`) used by Summary.
+- **Cards over sentences (Kit, 2026-12-08)**: Summary began as a text page for staff; cards, colors and icons now
+  read better than prose. Show a fact as a tile or night card where one fits; keep sentences for what a card can't say.
 - **Notes stay short (Kit, 2026-12-07)**: an on-page note or footnote is one plain line; method detail (excluded
   dates, data mechanics) goes in the history doc, not under every card. Long notes make a page feel overwhelming.
 
 ## Navigation map
 
 Defined in `app/utils/navigation.ts`, rendered by `app/layouts/default.vue` (bottom bar on phones).
-Home: Summary (`/`, every role; see below), Nights (`/this-week`; kitchen/floor: `/kitchen-week`), Budget Check (`/budget`, owner/GM; moved from Money 2026-12-06 to declutter Planning). **Each Home page has one job (Kit, 2026-12-07)**: Summary = how we're doing (sentences, every period); Nights = night by night (last night's guests/dine-in sales vs. goal/labor hours/sales per labor hour on top, then this week, next week and last week as Summary-style panels: past nights vs. their goal, nights to come with their goal and bookings vs. usual for the next 2 weeks. **"This week" is the week of the next night to come**: once Sunday syncs, the coming Tue–Sun is this week (Kit, 2026-12-07). Dev only: `/this-week?asOf=YYYY-MM-DD`); Budget Check = month/year money, incl. costs as % of sales vs. Settings targets (`CostPctMeters.vue`, month view only). Don't add month/year figures to Nights or night-level detail to Summary. Sales (a section opens on its first tab): Covers & Spend (`/capacity`; includes the weekly covers/night trend by area, `/api/capacity/area-trends`: complete weeks only, buyout/event/closed nights left out, an area's empty night counts as 0; week dates along the bottom, hover or tap a week for its value in every row; below it an **Average covers by night** table, whole restaurant Tue–Sun over the same 12 weeks and regular nights, with last-4-weeks and ▲/▼ change, `byWeekday` in the same route), Daily Results (`/pl/revenue-calendar`, sales
+Home: Summary (`/`, every role; see below), Budget Check (`/budget`, owner/GM; moved from Money 2026-12-06 to declutter Planning). **Each Home page has one job**: Summary = the weeks, night by night (how we did and what's coming), plus this month, last month and cash at a glance; Budget Check = month/year money, incl. costs as % of sales vs. Settings targets (`CostPctMeters.vue`, month view only). Nights (`/this-week`) and Kitchen Nights (`/kitchen-week`) were merged into Summary on 2026-12-08 (Kit) and redirect there. Sales (a section opens on its first tab): Covers & Spend (`/capacity`; includes the weekly covers/night trend by area, `/api/capacity/area-trends`: complete weeks only, buyout/event/closed nights left out, an area's empty night counts as 0; week dates along the bottom, hover or tap a week for its value in every row; below it an **Average covers by night** table, whole restaurant Tue–Sun over the same 12 weeks and regular nights, with last-4-weeks and ▲/▼ change, `byWeekday` in the same route), Daily Results (`/pl/revenue-calendar`, sales
 and profit views; the profit view leaves out Mondays and holiday closures unless a special night is dated there, listing any money that landed on them; the sales view shows a holiday closure as "Closed · name", never scored), Seasonal Trends (`/historical`; since 2026-12-07 one card: a rules-based two-sentence headline, a small sales-per-night bar row, and one table of this year's sales/guests/spend per month as the difference from a typical month, "+15%" / "−12%" (last year only in the chart and hover; headline averages both), shaded blue above / orange below at ±5 and stronger at ±15; `app/utils/seasonalTrends.ts`). Top Sellers (`/top-sellers`, every role, 2026-12-07): dishes and drinks ranked by Toast item sales or number sold, each with its share of menu sales; `daily_toast_item_sales` (migration 0032, rules in `server/utils/toast-item-sales.mjs`, nightly sync + `npm run db:backfill-toast-item-sales`); see history. Team: Kitchen Hours &
 Cost (`/kitchen-labor`), FOH Hours (`/foh-hours`, GM/Floor Manager; hours per person, no dollars; `server/utils/foh-hours-report.ts`, see "FOH Hours" below), Benefits Eligibility (`/staff-hours`). Money: Profit & Loss (`/pl`, month and year to date
 from QBO actuals via `/api/pl`), Cash & Loans (`/cashflow`), Forecast Accuracy (`/forecast-accuracy`, owner). Planning: Budget (`/budget/edit`), Sales Plan
@@ -310,10 +311,7 @@ wrapper), skipped when the projection is incomplete. Runs in `runNightlySync()` 
 
 ## Home › Summary (`/`, every role) — built 2026-11-17
 
-A few plain sentences on how we've been doing: **this week so far** (the current Tue–Sun through the last synced night,
-its own headline and night strip with "Tonight"/"To come" tiles; **changes over on Tuesday** (Kit, 2026-12-07): hidden only on Mondays; on Tuesday, before a night syncs, it is "This week (dates)" with all nights to come and "A new week starts tonight, with a $X dine-in goal" (goal for owner/GM only)), then
-**last week** (last complete Tue–Sun, own headline and strip), this month so far, looking ahead (next 2 weeks), last month's
-results, Cash and loans (owner only), plus an optional owners' note (`home_summary_note`, migration 0023, owner-only
+**Weeks as night cards (2026-12-08, Nights merged in; Kit)**: **this week** is the week of the next night to come (on a Monday the Tue–Sun starting tomorrow, pill "Starts tomorrow"; Tuesday before a night syncs "Starts tonight" and "A new week starts tonight, with a $X dine-in goal"), then **next week** (dashed, "Coming up", no headline), then **last week** folded to its headline and tiles (Daily Results has every night). Each played night's card: dine-in sales vs. its goal (✓ ▲ ▼), guests, goal; the latest played night adds labor hours and sales per labor hour for owner/GM only. Each night to come: expected guests (OpenTable estimate within ~3 days, else the weekday's normal night) and expected dine-in sales, from `computeRevenueProjection` (`expectedCovers` added), so they match Budget Check; its goal; booked vs. usually booked by now and a pace chip, only from a fresh upload; the card is **shaded by the book** (2026-12-08, Kit): green ahead (≥ 110% of usual), plain on pace or too early to tell (usual < 5), blue behind (75–90%) or none booked, deeper shortfall tint well behind (< 75%), always beside its ▲ ✓ ▼ ⚠ chip. Tiles add "Week heading for" / "Week expected" (played nights at actual, nights to come at the projection, vs. the week goal) and booked so far. Buyouts/events/closures show as chips on the cards, so this week has no special-night sentences. "Further ahead" lists special nights past the two carded weeks (next month) and a stale-bookings line. Then this month so far, last month's results, Cash and loans (owner only), plus an optional owners' note (`home_summary_note`, migration 0023, owner-only
 `POST /api/home-summary/note`). **Layout (2026-12-04, Kit: attractive, concise, readable)**: key numbers are stat tiles (a
 Fact's `stat`, fixed order: sales, guests, spend; month: projected dine-in, guests; last month: profit, food & drink, labor;
 cash: reserve, loans due, gift cards); only what the tiles and night strip don't say stays a sentence (busiest/quietest night
@@ -444,6 +442,6 @@ Forecast Accuracy.
 - Capacity: [`app/pages/capacity/index.vue`](app/pages/capacity/index.vue), [`server/api/capacity.get.ts`](server/api/capacity.get.ts), [`server/api/capacity/`](server/api/capacity/)
 - Cash & Loans: [`app/pages/cashflow.vue`](app/pages/cashflow.vue), [`server/api/cashflow.get.ts`](server/api/cashflow.get.ts), [`app/utils/yearOutlook.ts`](app/utils/yearOutlook.ts), [`server/utils/bank-register-import.mjs`](server/utils/bank-register-import.mjs)
 - Home Summary: [`app/pages/index.vue`](app/pages/index.vue), [`server/utils/home-summary.ts`](server/utils/home-summary.ts), [`server/api/home-summary.get.ts`](server/api/home-summary.get.ts)
-- Nights / Daily Results: [`app/pages/this-week.vue`](app/pages/this-week.vue), [`server/api/dashboard.get.ts`](server/api/dashboard.get.ts), [`app/pages/pl/revenue-calendar.vue`](app/pages/pl/revenue-calendar.vue), [`server/api/pl.get.ts`](server/api/pl.get.ts), [`server/api/nightly-margin.get.ts`](server/api/nightly-margin.get.ts)
-- Team: [`app/pages/kitchen-labor.vue`](app/pages/kitchen-labor.vue), [`app/pages/kitchen-week.vue`](app/pages/kitchen-week.vue), [`app/pages/staff-hours.vue`](app/pages/staff-hours.vue)
+- Daily Results (and `/api/dashboard`, used by Budget Check's cost meters and Settings' suggested weekly goal): [`server/api/dashboard.get.ts`](server/api/dashboard.get.ts), [`app/pages/pl/revenue-calendar.vue`](app/pages/pl/revenue-calendar.vue), [`server/api/pl.get.ts`](server/api/pl.get.ts), [`server/api/nightly-margin.get.ts`](server/api/nightly-margin.get.ts)
+- Team: [`app/pages/kitchen-labor.vue`](app/pages/kitchen-labor.vue), [`app/pages/staff-hours.vue`](app/pages/staff-hours.vue)
 - Settings and navigation: [`app/pages/settings.vue`](app/pages/settings.vue), [`app/utils/navigation.ts`](app/utils/navigation.ts), [`app/layouts/default.vue`](app/layouts/default.vue); styles [`app/assets/css/main.css`](app/assets/css/main.css)

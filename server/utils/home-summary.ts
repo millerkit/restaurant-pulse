@@ -32,7 +32,7 @@ import { computeRevenueProjection } from './revenue-projection'
 
 type Db = Database.Database
 export type Tone = 'good' | 'neutral' | 'concern'
-type SectionKey = 'thisweek' | 'week' | 'month' | 'lastmonth' | 'cash' | 'ahead'
+type SectionKey = 'thisweek' | 'nextweek' | 'week' | 'month' | 'lastmonth' | 'cash' | 'ahead'
 
 // A key number shown as a tile (2026-12-04, Kit: "more attractive, concise, readable"). A fact
 // with a stat is shown as the tile instead of a sentence; tiles keep a fixed order (`order`).
@@ -60,26 +60,42 @@ type Fact = {
   calmStat?: Partial<Stat> // replaces stat fields when a salesSide concern is calmed
 }
 
-export type SummaryNight = {
+// One night's card (2026-12-08, Nights merged into Summary). A night already played shows its sales
+// against the night's goal; a night to come shows the guests and dine-in sales we expect (the same
+// night-by-night projection Budget Check uses: the weekday's recent normal night, nudged by OpenTable
+// bookings within ~3 days), its goal, and the book against what's usually booked by now.
+export type NightCard = {
   date: string
-  short: string
-  status: 'up' | 'on' | 'down' | 'event' | 'closed' | 'none' | 'upcoming'
-  value: string // what the dot shows: "+6%" vs goal, or a guest count
-  detail: string // accessible description / tooltip
-  sub?: string // short name under the value (holiday, event name)
+  day: string // "Tue"
+  dateLabel: string // "Dec 8"
+  tag: 'Tonight' | 'Tomorrow' | null
+  state: 'played' | 'upcoming' | 'closed' | 'missing'
+  // Played: vs. its goal. To come (2026-12-08, Kit): the book vs. what's usually booked by now:
+  // good = ahead (≥ 110%), neutral = on pace or too early to tell, concern = behind (75–90%) or none booked,
+  // serious = well behind (< 75%). The card's chip always carries the matching ▲ ✓ ▼ ⚠ label.
+  tone: 'good' | 'concern' | 'serious' | 'neutral' | 'event'
+  value: string // the big number: sales for a played night, expected guests for one to come
+  unit?: string // small word after the value ("guests")
+  mark?: string // ✓ ▲ ▼ beside `line`, never color alone
+  line?: string // "6% over goal", "~$9.1K expected · goal $8.2K"
+  chip?: { cls: 'event' | 'neutral' | 'good' | 'warning' | 'serious', label: string }
+  subs: string[]
+  detail: string // accessible description
 }
 
-// A week block (2026-11-19): "This week so far" (the current Tue–Sun, synced nights only) on top,
-// then "Last week" (the most recent complete Tue–Sun). Each has its own headline and night strip so
-// it's always clear which week a sentence describes.
+// A week panel: this week (the week of the next night to come), next week, and last week (folded to
+// its headline and tiles; Daily Results has every night). Each has its own headline so it's always
+// clear which week a sentence describes.
 export type WeekBlock = {
-  key: 'thisweek' | 'week'
+  key: 'thisweek' | 'nextweek' | 'week'
+  kind: 'current' | 'future' | 'past'
+  pill: string
   title: string
   start: string
   end: string
-  headline: string
+  headline: string | null
   link: { to: string, label: string } | null
-  nights: { basis: 'sales' | 'covers', items: SummaryNight[] }
+  nights: NightCard[] | null
   stats: StatOut[]
   items: { tone: Tone, text: string }[]
 }
@@ -196,8 +212,6 @@ function netIncomeOf(t: Record<string, number>) {
 export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashInputs | null): HomeSummary {
   const facts: Fact[] = []
   const notices: string[] = []
-  // Staff roles open Nights as the kitchen view (/kitchen-week), owner and GM as /this-week.
-  const nightsPage = roleCanViewPage(role, '/this-week') ? '/this-week' : '/kitchen-week'
 
   // Capped at today (synced data never runs past it in production; this keeps a dev "as of" day honest).
   const toastThrough = (db.prepare('SELECT MIN(MAX(date), ?) AS d FROM daily_toast_metrics').get(today) as { d: string | null }).d
@@ -245,7 +259,8 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
     const event = eventOn.get(date) ?? 0
     let kind: Night['kind'] = 'ordinary'
     if (plan && (plan.kind === 'closed' || plan.kind === 'offsite')) kind = 'closed'
-    else if ((covers ?? 0) < MIN_COVERS_FOR_OPEN_DAY && !(event > 0)) kind = 'closed'
+    // Too few guests reads as closed only once the night is synced; a night to come has no covers yet.
+    else if (!!toastThrough && date <= toastThrough && (covers ?? 0) < MIN_COVERS_FOR_OPEN_DAY && !(event > 0)) kind = 'closed'
     else if (plan && (plan.kind === 'buyout' || plan.kind === 'event')) kind = 'event'
     else if (t?.dollarTarget != null && isEventNight(core ?? 0, event, t.dollarTarget)) kind = 'event'
     return { date, covers, core, event, plan, coversTarget: t?.coversTarget ?? null, dollarTarget: t?.dollarTarget ?? null, kind }
@@ -272,39 +287,163 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
     }
   }
 
-  // The six-night strip: sales vs. goal (when synced), guests vs. expected otherwise.
-  // Nights after `through` haven't been synced yet ("Tonight" / "To come", or their planned closure/event).
-  const stripFor = (nights: Night[], basis: 'sales' | 'covers', through: string): SummaryNight[] => nights.map((n) => {
-    const tile = stripTile(n, basis, through)
-    const sub = n.plan?.holiday ?? (n.plan && n.plan.kind !== 'closed' ? n.plan.note ?? undefined : undefined)
-    return sub ? { ...tile, sub } : tile
-  })
-  const stripTile = (n: Night, basis: 'sales' | 'covers', through: string): SummaryNight => {
-    const short = WEEKDAYS.find(w => w.dow === dow(n.date))!.short
-    if (n.date > through) {
-      const p = n.plan
-      if (p && (p.kind === 'closed' || p.kind === 'offsite')) return { date: n.date, short, status: 'closed' as const, value: 'Closed', detail: `${weekdayName(n.date)}: ${p.kind === 'offsite' ? 'off-site event, no dinner service' : `closed${p.holiday ? ` (${p.holiday})` : ''}`}` }
-      if (p && (p.kind === 'buyout' || p.kind === 'event')) return { date: n.date, short, status: 'event' as const, value: p.kind === 'buyout' ? 'Buyout' : 'Event', detail: `${weekdayName(n.date)}: ${p.note ?? 'special night'} (still to come)` }
-      if (n.date < today) return { date: n.date, short, status: 'none' as const, value: '—', detail: `${weekdayName(n.date)}: not synced yet` }
-      return { date: n.date, short, status: 'upcoming' as const, value: n.date === today ? 'Tonight' : 'To come', detail: `${weekdayName(n.date)}: still to come` }
+  // ---- Forecasts for nights to come ----
+  // Bookings: 14 nights from the latest OpenTable upload, shown only when the upload is fresh.
+  let pace: ReturnType<typeof computeBookingPace> | null = null
+  try { pace = computeBookingPace(db, { nights: 14 }) } catch { /* no reservations data */ }
+  const paceFresh = !!pace?.available && pace.staleDays < pace.staleAfterDays
+  const paceOn = new Map(pace?.available ? pace.nights.map(n => [n.date, n]) : [])
+  // Expected dine-in sales and guests per night: the same night-by-night projection as Budget Check,
+  // for every month the next two weeks touch.
+  const projectedOn = new Map<string, { expected: number | null, expectedCovers: number | null }>()
+  const projMonths = new Set<string>()
+  for (let d = today; d <= addDays(today, 14); d = addDays(d, 1)) projMonths.add(d.slice(0, 7))
+  for (const ym of projMonths) {
+    const [py, pm] = ym.split('-').map(Number) as [number, number]
+    try {
+      for (const n of computeRevenueProjection(db, py, pm).nights) projectedOn.set(n.date, { expected: n.expected, expectedCovers: n.expectedCovers })
+    } catch { /* no projection: cards fall back to goals */ }
+  }
+  // Last night's labor (owner and GM): on the latest played night's card.
+  const laborHoursOn = (iso: string) => (db.prepare('SELECT labor_hours AS hours FROM daily_toast_metrics WHERE date = ?').get(iso) as { hours: number | null } | undefined)?.hours ?? null
+  const totalSalesOn = (iso: string) => (db.prepare(`
+    SELECT COALESCE(SUM(dli.amount), 0) AS t FROM daily_line_items dli JOIN accounts a ON a.id = dli.account_id
+    WHERE a.category = 'revenue' AND dli.date = ?
+  `).get(iso) as { t: number }).t
+
+  const MIN_TYPICAL_FOR_PACE_CHIP = 5 // 2 booked vs. "usually 1" is noise
+  const moneyFull = (n: number) => `$${Math.round(n).toLocaleString()}`
+  const paceChip = (ratio: number | null): NightCard['chip'] | undefined => {
+    if (ratio == null) return undefined
+    if (ratio >= 1.1) return { cls: 'good', label: '▲ Booking ahead' }
+    if (ratio >= 0.9) return { cls: 'good', label: '✓ On pace' }
+    if (ratio >= 0.75) return { cls: 'warning', label: '▼ Booking behind' }
+    return { cls: 'serious', label: '▼ Well behind' }
+  }
+  // Expected for a night to come: dine-in (incl. a buyout's price) plus a dated event's own sales.
+  const expectedSalesOn = (n: Night): number | null => {
+    const p = projectedOn.get(n.date)
+    if (n.plan && (n.plan.kind === 'closed' || n.plan.kind === 'offsite')) return 0 // no dinner service (the week goal leaves these nights out too)
+    if (p?.expected == null) return null
+    return p.expected + (n.plan?.kind === 'event' || n.plan?.kind === 'catering' ? n.plan.eventRevenue : 0)
+  }
+
+  const cardFor = (n: Night, through: string, salesSynced: boolean): NightCard => {
+    const base = {
+      date: n.date,
+      day: WEEKDAYS.find(w => w.dow === dow(n.date))!.short,
+      dateLabel: shortDate(n.date),
+      tag: n.date === today ? 'Tonight' as const : n.date === addDays(today, 1) ? 'Tomorrow' as const : null,
+      subs: [] as string[]
     }
-    if (n.kind === 'closed') return { date: n.date, short, status: 'closed' as const, value: 'Closed', detail: `${weekdayName(n.date)}: closed${n.plan?.holiday ? ` (${n.plan.holiday})` : ''}` }
-    if (n.kind === 'event') return { date: n.date, short, status: 'event' as const, value: basis === 'sales' ? (n.plan?.kind === 'buyout' ? 'Buyout' : 'Event') : (n.covers ? `${n.covers}` : 'Event'), detail: `${weekdayName(n.date)}: ${n.plan?.note ?? 'special night'}` }
-    const actual = basis === 'sales' ? n.core : n.covers
-    const target = basis === 'sales' ? n.dollarTarget : n.coversTarget
-    if (actual == null || !target) return { date: n.date, short, status: 'none' as const, value: '—', detail: `${weekdayName(n.date)}: no data` }
-    const r = actual / target - 1
-    const status = r >= STEADY_PCT ? 'up' as const : r > -STEADY_PCT ? 'on' as const : 'down' as const
-    const value = basis === 'sales' ? `${r >= 0 ? '+' : '−'}${pctWhole(r)}` : `${actual}`
-    const detail = basis === 'sales'
-      ? `${weekdayName(n.date)}: ${money(actual)} against a ${money(target)} goal`
-      : `${weekdayName(n.date)}: ${actual} guests against about ${Math.round(target)} expected`
-    return { date: n.date, short, status, value, detail }
+    const name = weekdayName(n.date)
+    const planNote = n.plan?.holiday ?? n.plan?.note ?? null
+    // ---- played ----
+    if (n.date <= through) {
+      if (n.kind === 'closed') {
+        return { ...base, state: 'closed', tone: 'neutral', value: 'Closed', subs: planNote ? [planNote] : [], detail: `${name}: closed${planNote ? ` (${planNote})` : ''}` }
+      }
+      const guests = n.covers != null ? `${n.covers} guests` : null
+      if (n.kind === 'event') {
+        const label = n.plan?.kind === 'buyout' ? '★ Buyout' : '★ Event'
+        const value = salesSynced ? moneyFull((n.core ?? 0) + n.event) : guests ?? '—'
+        return { ...base, state: 'played', tone: 'event', value, chip: { cls: 'event', label }, subs: [salesSynced ? guests : null, n.plan?.note ?? null].filter(Boolean) as string[], detail: `${name}: ${n.plan?.note ?? 'special night'}, ${value}` }
+      }
+      const actual = salesSynced ? n.core : n.covers
+      const target = salesSynced ? n.dollarTarget : n.coversTarget
+      const subs: string[] = []
+      if (salesSynced && guests) subs.push(guests)
+      if (salesSynced && n.dollarTarget != null) subs.push(`goal ${money(n.dollarTarget)}`)
+      const hours = n.date === through && MONEY.includes(role) ? laborHoursOn(n.date) : null
+      if (hours) subs.push(`${hours.toFixed(0)} labor hrs, $${Math.round(totalSalesOn(n.date) / hours)}/hr`)
+      if (actual == null) return { ...base, state: 'missing', tone: 'neutral', value: '—', subs: ['No data synced'], detail: `${name}: no data` }
+      const value = salesSynced ? moneyFull(actual) : `${actual}`
+      const unit = salesSynced ? undefined : 'guests'
+      if (!target) return { ...base, state: 'played', tone: 'neutral', value, unit, subs: subs.filter(Boolean), detail: `${name}: ${value}` }
+      const r = actual / target - 1
+      const tone = r > -STEADY_PCT ? 'good' as const : 'concern' as const
+      const mark = r >= STEADY_PCT ? '▲' : r > -STEADY_PCT ? '✓' : '▼'
+      const noun = salesSynced ? 'goal' : 'expected'
+      const line = Math.round(r * 100) === 0 ? `on ${noun}` : `${pctWhole(r)} ${r > 0 ? 'over' : 'under'} ${noun}`
+      return { ...base, state: 'played', tone, value, unit, mark, line, subs: subs.filter(Boolean), detail: `${name}: ${value}${unit ? ` ${unit}` : ''}, ${line}` }
+    }
+    // ---- to come ----
+    if (n.date < today) return { ...base, state: 'missing', tone: 'neutral', value: '—', subs: ['Not synced yet'], detail: `${name}: not synced yet` }
+    const p = n.plan
+    if (p && (p.kind === 'closed' || p.kind === 'offsite')) {
+      const label = p.kind === 'offsite' ? '◦ Off-site, no dinner' : '◦ Closed'
+      return { ...base, state: 'closed', tone: 'neutral', value: '', chip: { cls: 'neutral', label }, subs: planNote ? [planNote] : [], detail: `${name}: ${label.slice(2)}${planNote ? ` (${planNote})` : ''}` }
+    }
+    const goal = n.dollarTarget
+    const goalText = goal != null ? `goal ${money(goal)}` : null
+    if (p && (p.kind === 'buyout' || p.kind === 'event')) {
+      const dollars = p.kind === 'buyout' ? p.expectedRevenue : p.eventRevenue
+      const label = `★ ${p.kind === 'buyout' ? 'Buyout' : 'Event'}${dollars > 0 ? ` · ${money(dollars)}` : ''}`
+      return { ...base, state: 'upcoming', tone: 'event', value: '', chip: { cls: 'event', label }, subs: p.note ? [p.note] : [], detail: `${name}: ${label.slice(2)}${p.note ? ` (${p.note})` : ''}` }
+    }
+    const proj = projectedOn.get(n.date)
+    const expSales = expectedSalesOn(n)
+    const value = proj?.expectedCovers != null ? `~${proj.expectedCovers}` : '—'
+    const unit = proj?.expectedCovers != null ? 'guests' : undefined
+    const line = expSales != null ? `~${money(expSales)} expected` : undefined
+    const subs: string[] = goalText ? [goalText] : []
+    let chip: NightCard['chip'] | undefined = p?.kind === 'catering' ? { cls: 'event', label: '★ Catering' } : undefined
+    let tone: NightCard['tone'] = 'neutral'
+    const bp = paceFresh ? paceOn.get(n.date) : undefined
+    if (bp && bp.booked != null) {
+      if (bp.booked === 0 && (bp.typicalBooked ?? 0) >= 10) {
+        chip = chip ?? { cls: 'warning', label: '⚠ None booked' }
+        tone = 'concern'
+      } else if ((bp.typicalBooked ?? 0) >= MIN_TYPICAL_FOR_PACE_CHIP && bp.pace != null) {
+        chip = chip ?? paceChip(bp.pace)
+        tone = bp.pace >= 1.1 ? 'good' : bp.pace >= 0.9 ? 'neutral' : bp.pace >= 0.75 ? 'concern' : 'serious'
+      }
+      subs.push(`${bp.booked} booked${bp.typicalBooked != null ? `, usually ${bp.typicalBooked}` : ''}`)
+    }
+    return { ...base, state: 'upcoming', tone, value, unit, line, chip, subs, detail: `${name}: expect ${value.replace('~', 'about ')} ${unit ?? ''}${line ? `, ${line}` : ''}${goalText ? `, ${goalText}` : ''}` }
+  }
+
+  // A week's expected dine-in total (played nights at actual, nights to come at the projection), as a
+  // tile against the week's goal. Null when a night to come can't be projected or sales aren't synced.
+  const weekOutlook = (nights: Night[], through: string, salesSynced: boolean) => {
+    let total = 0, goal = 0
+    for (const n of nights) {
+      if (n.kind !== 'closed' && n.dollarTarget != null && !(n.plan && (n.plan.kind === 'closed' || n.plan.kind === 'offsite'))) goal += n.dollarTarget
+      if (n.date <= through) {
+        if (!salesSynced) return null
+        if (n.kind !== 'closed') total += (n.core ?? 0) + (n.kind === 'event' ? n.event : 0)
+      } else {
+        if (n.date < today) return null
+        const e = expectedSalesOn(n)
+        if (e == null) return null
+        total += e
+      }
+    }
+    return goal > 0 ? { total, goal } : null
+  }
+  const outlookFact = (section: SectionKey, id: string, label: string, o: { total: number, goal: number }) => {
+    const diff = o.total / o.goal - 1
+    const tone: Tone = diff >= 0.02 ? 'good' : diff > -STEADY_PCT ? 'neutral' : 'concern'
+    const note = diff >= 0.02 ? `${pctWhole(diff)} above ${money(o.goal)} goal` : diff > -STEADY_PCT ? `close to ${money(o.goal)} goal` : `${pctWhole(diff)} short of ${money(o.goal)} goal`
+    facts.push({ id, section, tone, weight: 0, roles: SALES, text: '', stat: { label, value: `~${money(o.total)}`, note, dir: tone === 'good' ? 'up' : tone === 'concern' ? 'down' : undefined, order: 4 } })
+  }
+  // Booked so far for a week's regular nights to come (fresh upload only), as a tile.
+  const bookedFact = (section: SectionKey, nights: Night[]) => {
+    if (!paceFresh) return
+    let booked = 0, typical = 0, count = 0
+    for (const n of nights) {
+      const bp = paceOn.get(n.date)
+      if (n.date < today || n.plan || !bp || bp.booked == null || bp.typicalBooked == null) continue
+      booked += bp.booked; typical += bp.typicalBooked; count++
+    }
+    if (!count || typical <= 0) return
+    const r = booked / typical
+    const tone: Tone = r >= 0.9 ? 'good' : r >= 0.75 ? 'neutral' : 'concern'
+    facts.push({ id: `${section}-booked`, section, tone, weight: 0, roles: ALL, text: '', stat: { label: `Booked so far (${count} night${count === 1 ? '' : 's'})`, value: booked.toLocaleString(), note: `usually ${typical.toLocaleString()} by now`, dir: r >= 1.1 ? 'up' : r < 0.9 ? 'down' : undefined, order: 5 } })
   }
 
   // ---- Last week (the most recent complete Tue–Sun with covers synced) ----
   let week: { start: string, end: string } | null = null
-  let lastStrip: WeekBlock['nights'] | null = null
   if (toastThrough) {
     const lastSunday = addDays(toastThrough, -dow(toastThrough)) // Sunday on/before
     const start = addDays(lastSunday, -5)
@@ -364,23 +503,22 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
       }
     }
 
-    const basis: 'sales' | 'covers' = salesSynced ? 'sales' : 'covers'
-    lastStrip = { basis, items: stripFor(nights, basis, lastSunday) }
   }
 
   // ---- This week so far (the current Tue–Sun, through the last synced night before today) ----
   // Skipped only when it is the same week as "Last week" (Mondays). From Tuesday on it shows even before a
   // night of it has synced (Kit, 2026-12-07: the week changes over on Tuesday), as a strip of nights to come.
-  let thisWeek: { start: string, end: string, through: string, started: boolean } | null = null
-  let thisStrip: WeekBlock['nights'] | null = null
+  // "This week" is the week of the next night to come (Kit, 2026-12-07): on a Monday it is the Tue–Sun
+  // starting tomorrow, from Tuesday the current one.
+  let thisWeek: { start: string, end: string, through: string, started: boolean, cards: NightCard[] } | null = null
   let thisWeekGoal = 0 // the week's dine-in goal, for the not-yet-started headline
-  const thisStart = addDays(today, -((dow(today) + 5) % 7)) // Tuesday on/before today
+  const thisStart = dow(today) === 1 ? addDays(today, 1) : addDays(today, -((dow(today) + 5) % 7)) // Tuesday
   const thisThrough = toastThrough ? (toastThrough < today ? toastThrough : addDays(today, -1)) : null
-  if (dow(today) !== 1 && (!week || thisStart > week.start)) {
+  if (!week || thisStart > week.start) {
     const started = !!thisThrough && thisThrough >= thisStart
     // Before any night of it syncs, "through" is the Monday before, so every night reads as to come.
     const through = started ? thisThrough! : addDays(thisStart, -1)
-    thisWeek = { start: thisStart, end: addDays(thisStart, 5), through, started }
+    thisWeek = { start: thisStart, end: addDays(thisStart, 5), through, started, cards: [] }
     const thisThroughDay = through
     const salesSynced = started && !!salesThrough && salesThrough >= thisThroughDay
     const nights = nightsFor(thisStart)
@@ -399,7 +537,7 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
       else facts.push({ id: 'tw-covers', primary: true, section: 'thisweek', tone: 'neutral', weight: 0, roles: ALL, text: `${cap(over)}, about what’s expected for those nights.`, stat: stat('about as expected') })
     }
 
-    specialFacts(past, 'thisweek', salesSynced)
+    // Special nights this week are on their cards (★ Buyout / Event with the dollars), so no sentence repeats them.
 
     // Dine-in sales so far vs. the goal for the same nights.
     if (salesSynced) {
@@ -427,13 +565,23 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
       }
     }
 
-    const basis: 'sales' | 'covers' = salesSynced || !started ? 'sales' : 'covers'
-    thisStrip = { basis, items: stripFor(nights, basis, thisThroughDay) }
+    thisWeek.cards = nights.map(n => cardFor(n, thisThroughDay, salesSynced))
+    const outlook = weekOutlook(nights, thisThroughDay, salesSynced || !started)
+    if (outlook) outlookFact('thisweek', 'tw-outlook', started ? 'Week heading for' : 'Week expected', outlook)
+    if (!started) bookedFact('thisweek', nights)
     if (!started) {
       thisWeekGoal = nights.filter(n => n.kind !== 'closed' && !(n.plan && (n.plan.kind === 'closed' || n.plan.kind === 'offsite')) && n.dollarTarget != null)
         .reduce((sum, n) => sum + n.dollarTarget!, 0)
     }
   }
+
+  // ---- Next week: what we expect and how the book looks ----
+  const nextStart = addDays(thisStart, 7)
+  const nextNights = nightsFor(nextStart)
+  const nextCards = nextNights.map(n => cardFor(n, addDays(nextStart, -1), false))
+  const nextOutlook = weekOutlook(nextNights, addDays(nextStart, -1), true)
+  if (nextOutlook) outlookFact('nextweek', 'nw-outlook', 'Week expected', nextOutlook)
+  bookedFact('nextweek', nextNights)
 
   // ---- This month so far ----
   const [ty, tm] = today.split('-').map(Number) as [number, number]
@@ -564,15 +712,12 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
     }
   }
 
-  // ---- Looking ahead (today through the next two weeks) ----
-  const when = (iso: string) => {
-    if (iso === today) return 'Tonight'
-    if (iso === addDays(today, 1)) return 'Tomorrow'
-    return iso <= addDays(today, 6) ? weekdayName(iso) : `${weekdayName(iso)}, ${shortDate(iso)}`
-  }
+  // ---- Looking ahead: past the two weeks the night cards cover, special nights in the next month ----
+  const when = (iso: string) => `${weekdayName(iso)}, ${shortDate(iso)}`
   let order = 0
-  const aheadNights = [...planned.values()].filter(p => p.date >= today && p.date <= addDays(today, 13) && dow(p.date) !== 1).sort((a, b) => a.date.localeCompare(b.date))
-  for (const p of aheadNights.slice(0, 5)) {
+  const cardsEnd = addDays(nextStart, 5)
+  const aheadNights = [...planned.values()].filter(p => p.date > cardsEnd && p.date <= addDays(today, 31) && dow(p.date) !== 1).sort((a, b) => a.date.localeCompare(b.date))
+  for (const p of aheadNights.slice(0, 4)) {
     const w = when(p.date)
     const note = p.note ? ` (${p.note})` : ''
     let base: string
@@ -587,36 +732,9 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
     const withMoney = dollars > 0 && p.kind !== 'closed' ? base.replace(/\.$/, `, ${money(dollars)} expected.`) : base
     facts.push({ id: `ahead-${p.date}`, section: 'ahead', tone: 'neutral', weight: 0, order: order++, roles: SALES, text: withMoney })
   }
-
-  // Bookings: only from a fresh OpenTable upload, and only for nights from today on (the pace is
-  // computed as of the upload, so a stale one would describe nights that have already passed).
-  const estimateOn = new Map<string, number>()
-  try {
-    const pace = computeBookingPace(db)
-    if (pace.available) {
-      const fresh = pace.staleDays < pace.staleAfterDays
-      const regular = pace.nights.filter(n => n.date >= today && !planned.has(n.date))
-      if (fresh) {
-        const ahead = regular.filter(n => n.pace != null && n.pace >= 1.15).map(n => weekdayName(n.date))
-        const behind = regular.filter(n => n.pace != null && n.pace <= 0.8 && (n.typicalBooked ?? 0) >= 10).map(n => weekdayName(n.date))
-        if (ahead.length) facts.push({ id: 'pace-ahead', section: 'ahead', tone: 'good', weight: 0, order: order++, roles: ALL, text: `${listJoin(ahead)} ${ahead.length === 1 ? 'is' : 'are'} booking ahead of a typical week.` })
-        if (behind.length) facts.push({ id: 'pace-behind', section: 'ahead', tone: 'concern', weight: 0, order: order++, roles: ALL, text: `${listJoin(behind)} ${behind.length === 1 ? 'is' : 'are'} booking lighter than usual so far.` })
-        for (const n of regular) if (n.estimate != null) estimateOn.set(n.date, n.estimate)
-      } else {
-        facts.push({ id: 'pace-stale', section: 'ahead', tone: 'neutral', weight: 0, order: order++, roles: OWNER, text: `Booking pace is off until a fresh OpenTable upload (the last is ${pace.staleDays} days old).` })
-      }
-    }
-  } catch { /* no reservations data: booking sentences are left out */ }
-
-  // Busiest regular night in the next seven: the booking estimate where there is one, else the
-  // weekday's expected guests (same numbers as This Week).
-  let busiest: { date: string, guests: number } | null = null
-  for (let d = today; d <= addDays(today, 6); d = addDays(d, 1)) {
-    if (dow(d) === 1 || planned.has(d)) continue
-    const guests = estimateOn.get(d) ?? targetOn(d)?.coversTarget ?? null
-    if (guests != null && (!busiest || guests > busiest.guests)) busiest = { date: d, guests }
+  if (pace?.available && !paceFresh) {
+    facts.push({ id: 'pace-stale', section: 'ahead', tone: 'neutral', weight: 0, order: order++, roles: ALL, text: `Bookings are left off the nights ahead until a fresh OpenTable upload (the last is ${pace.staleDays} days old).` })
   }
-  if (busiest) facts.push({ id: 'busiest-ahead', section: 'ahead', tone: 'neutral', weight: 0, order: order++, roles: ALL, text: `${when(busiest.date)} looks like the busiest night ahead, around ${Math.round(busiest.guests / 5) * 5} guests.` })
 
   const closures = db.prepare('SELECT name, closed_dows AS dows, closed_from AS fromDate FROM capacity_areas WHERE closed_dows IS NOT NULL AND closed_dows != \'\' AND closed_from > ? AND closed_from <= ?')
     .all(today, addDays(today, 30)) as { name: string, dows: string, fromDate: string }[]
@@ -662,7 +780,7 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
   const link = (to: string, label: string) => (roleCanViewPage(role, to) ? { to, label } : null)
   const sectionDefs: { key: SectionKey, title: string, link: { to: string, label: string } | null }[] = [
     { key: 'month', title: `${monthName} so far`, link: link('/budget', 'Budget Check') },
-    { key: 'ahead', title: 'Looking ahead', link: link(nightsPage, nightsPage === '/this-week' ? 'Next 2 weeks' : 'Next 7 nights') },
+    { key: 'ahead', title: 'Further ahead', link: null },
     { key: 'lastmonth', title: `${prevName} results`, link: link('/pl', 'Profit & Loss') },
     { key: 'cash', title: 'Cash and loans', link: link('/cashflow', 'Cash & Loans') }
   ]
@@ -696,22 +814,31 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
   }
   const range = (from: string, to: string) => (from === to ? `${weekdayName(from).slice(0, 3)}, ${shortDate(from)}` : `${shortDate(from)} – ${shortDate(to)}`)
   const weeks: WeekBlock[] = []
-  if (thisWeek && thisStrip) {
+  if (thisWeek) {
+    const startsWhen = today === thisWeek.start ? 'tonight' : today < thisWeek.start ? 'tomorrow' : null
     weeks.push({
-      key: 'thisweek',
+      key: 'thisweek', kind: 'current',
+      pill: thisWeek.started ? 'In progress' : startsWhen ? `Starts ${startsWhen}` : 'In progress',
       title: thisWeek.started ? `This week so far (${range(thisWeek.start, thisWeek.through)})` : `This week (${range(thisWeek.start, thisWeek.end)})`,
       start: thisWeek.start, end: thisWeek.end,
       headline: thisWeek.started
         ? headlineFor('thisweek')
-        : `${today === thisWeek.start ? 'A new week starts tonight' : 'No night of this week has synced yet'}${thisWeekGoal > 0 ? `, with a ${money(thisWeekGoal)} dine-in goal` : ''}.`, link: link(nightsPage, 'Night by night'),
-      nights: thisStrip, stats: statsOf('thisweek'), items: sorted('thisweek').map(f => ({ tone: f.tone, text: f.text }))
+        : `${startsWhen ? `A new week starts ${startsWhen}` : 'No night of this week has synced yet'}${thisWeekGoal > 0 ? `, with a ${money(thisWeekGoal)} dine-in goal` : ''}.`,
+      link: null,
+      nights: thisWeek.cards, stats: statsOf('thisweek'), items: sorted('thisweek').map(f => ({ tone: f.tone, text: f.text }))
     })
   }
-  if (week && lastStrip) {
+  weeks.push({
+    key: 'nextweek', kind: 'future', pill: 'Coming up',
+    title: `Next week (${range(nextStart, addDays(nextStart, 5))})`, start: nextStart, end: addDays(nextStart, 5),
+    headline: null, link: null,
+    nights: nextCards, stats: statsOf('nextweek'), items: sorted('nextweek').map(f => ({ tone: f.tone, text: f.text }))
+  })
+  if (week) {
     weeks.push({
-      key: 'week', title: `Last week (${range(week.start, week.end)})`, start: week.start, end: week.end,
+      key: 'week', kind: 'past', pill: 'Complete', title: `Last week (${range(week.start, week.end)})`, start: week.start, end: week.end,
       headline: headlineFor('week'), link: link('/pl/revenue-calendar', 'Daily Results'),
-      nights: lastStrip, stats: statsOf('week'), items: sorted('week').map(f => ({ tone: f.tone, text: f.text }))
+      nights: null, stats: statsOf('week'), items: sorted('week').map(f => ({ tone: f.tone, text: f.text }))
     })
   }
 

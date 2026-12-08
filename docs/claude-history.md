@@ -7140,3 +7140,48 @@ backstop; now it is off unless switched on.
 - Also discussed (not built): Google sign-in through Cloudflare Access for the owners only (config in Google Cloud +
   Cloudflare, no code); for a sellable multi-restaurant version, in-app auth via a hosted service or library, after
   Toast partner access, per-restaurant settings and data separation.
+
+## 2026-12-08 — Nights merged into Summary
+
+Kit asked to consolidate Summary and Nights (they had converged on the same week panels) and wanted leadership staff to
+see the week ahead with expected guests from OpenTable. Kit's framing: Summary started as a text page for staff, but
+cards, colors and icons now read better than prose, so the merged page leans on cards.
+- **Summary's weeks** (`server/utils/home-summary.ts`, `app/pages/index.vue`): the six-night % strip became Nights' cards
+  (`NightCard`, built server-side and role-filtered like every fact). This week = week of the next night to come (Monday
+  shows the coming Tue–Sun, "Starts tomorrow"); a new **Next week** panel; last week folded to headline and tiles.
+- **A correction on the old Nights page**: its dollar figure on nights to come was the night's share of the weekly goal, not
+  a forecast. Cards now show expected guests and expected dine-in sales from `computeRevenueProjection` (the projection
+  Budget Check's current month uses), which now also returns `expectedCovers` (booking estimate within ~3 days, else the
+  weekday's normal-night covers). The goal is a smaller line under it. For months that haven't started, the projection is
+  computed per month the two weeks touch.
+- New tiles: "Week heading for" (this week: played nights at actual + projection) and "Week expected" (not started / next
+  week) against the week goal; "Booked so far" for nights to come (fresh uploads only).
+- Last night's labor hours and sales per labor hour moved onto the latest played night's card, owner/GM only.
+- Looking ahead became "Further ahead": special nights past the two carded weeks (to a month out) and the stale-bookings
+  line; the busiest-night and booking-pace sentences were dropped (the cards show them). This week's special-night
+  sentences were dropped too (cards carry ★ Buyout/Event); last week keeps them, having no cards.
+- **Retired**: `app/pages/this-week.vue`, `app/pages/kitchen-week.vue`, `server/api/kitchen-week.get.ts`; nav entries; page
+  and API access entries (`/api/booking-pace` dropped from the GM's list, the route stays). `/this-week` and `/kitchen-week`
+  redirect to `/` (`routeRules` in `nuxt.config.ts`). `/api/dashboard` lost its per-week/last-night payload (only Budget
+  Check's cost meters and Settings' suggested weekly goal use it now).
+- The Sous Chef, Floor Manager and Beverage Director see the cards with dollars (consistent with 2026-12-07's sales facts
+  for staff), not the labor line.
+- Verified locally with `/?asOf=` on Mon Jul 27, Tue Jul 28, Wed Jul 29 and Thu Jul 30, as owner, GM and Sous Chef
+  (view_as cookie); old addresses return 307 to `/`, `/api/kitchen-week` 403. Local bookings were stale, so the booking
+  lines on cards weren't exercised with live data. Dev artifact: with `?asOf`, a night already in the local QBO data isn't
+  projected (the projection starts after the newest synced sales day), so it shows "—".
+
+## 2026-12-08 — Night cards shaded by bookings; future nights no longer read as closed
+
+- Kit asked for the cards of nights to come to be shaded by how the reservations look. `cardFor` in
+  `server/utils/home-summary.ts` sets the card's tone from the booking pace (booked ÷ usually booked by now for that weekday
+  and days out): good ≥ 1.1, neutral 0.9–1.1 or when the weekday usually has under 5 on the book by now
+  (`MIN_TYPICAL_FOR_PACE_CHIP`, too early to tell), concern 0.75–0.9 or none booked where ≥ 10 are usual, serious < 0.75.
+  `app/pages/index.vue` tints with the same tokens as played nights (good, warning = blue in this CVD-safe palette) and
+  `--shortfall` for well behind, each an 18–22% wash with a matching edge (first tried at 10%, too faint to notice); the chip always carries the ▲ ✓ ▼ ⚠ label. Only from a fresh OpenTable upload.
+- Bug fixed on the way: `nightsFor` marked any night with under 15 Toast covers as closed, including nights that haven't
+  happened (no covers yet). That dropped every night to come from the week goal, so Tuesday's headline lost "with a $X
+  dine-in goal" and the "Week expected" tiles disappeared. The covers rule now applies only to nights already synced.
+- Verified locally on Dec 8 by temporarily treating the month-old upload as fresh (reverted): Wednesday shaded ahead,
+  Tuesday "None booked" shaded behind, Thu–Sun plain (too early). The dev server needed a restart after the Nights files
+  were deleted (Nitro kept the removed route in its build).

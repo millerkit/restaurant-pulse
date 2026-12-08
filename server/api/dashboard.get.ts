@@ -15,27 +15,9 @@ import { ensureForecastsFresh } from '../utils/capacity-forecast'
 // than pointing at a day with no data.
 const EMPTY_TOTALS = { revenue: 0, cogs: 0, labor: 0, opex: 0, other_income: 0, other_expense: 0 }
 
-function isoDaysBefore(dateStr: string, n: number): string {
-  const d = new Date(`${dateStr}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() - n)
-  return d.toISOString().slice(0, 10)
-}
-function addDaysIso(iso: string, n: number): string {
-  const d = new Date(`${iso}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + n)
-  return d.toISOString().slice(0, 10)
-}
-// Monday on/before isoDate — start of the calendar week containing it. Same
-// definition as server/api/capacity.get.ts's mondayOf (duplicated, small
-// enough that sharing it isn't worth a new util).
-function mondayOf(iso: string): string {
-  const d = new Date(`${iso}T00:00:00Z`)
-  const dow = d.getUTCDay() // 0=Sun..6=Sat
-  return addDaysIso(iso, dow === 0 ? -6 : 1 - dow)
-}
 // Urban Hearth is closed Mondays (see CLAUDE.md) — same definition as
 // server/api/capacity.get.ts's isOperatingDow, duplicated for the same
-// small-helper reason as mondayOf above.
+// small-helper reason.
 function isOperatingDow(year: number, month: number, day: number): boolean {
   return new Date(Date.UTC(year, month - 1, day)).getUTCDay() !== 1
 }
@@ -61,15 +43,6 @@ export default defineEventHandler((event) => {
     return { asOfDate: null }
   }
   const [asOfYear, asOfMonth, asOfDay] = asOfDate.split('-').map(Number)
-
-  function revenueOn(date: string): number | null {
-    const row = db.prepare(`
-      SELECT SUM(dli.amount) AS total FROM daily_line_items dli
-      JOIN accounts a ON a.id = dli.account_id
-      WHERE a.category = 'revenue' AND dli.date = ?
-    `).get(date) as { total: number | null }
-    return row.total
-  }
 
   function categoryTotalsForRange(start: string, end: string) {
     const rows = db.prepare(`
@@ -227,8 +200,6 @@ export default defineEventHandler((event) => {
 
   const monthStart = `${asOfYear}-${String(asOfMonth).padStart(2, '0')}-01`
   const yearStart = `${asOfYear}-01-01`
-  const lastWeekDate = isoDaysBefore(asOfDate, 7)
-  const lastYearDate = isoDaysBefore(asOfDate, 364) // 52 weeks back — same weekday as asOfDate
 
   const benchmarks = db.prepare(`
     SELECT category, target_pct AS targetPct, warning_pct AS warningPct, serious_pct AS seriousPct, critical_pct AS criticalPct
@@ -253,83 +224,8 @@ export default defineEventHandler((event) => {
   const avgSpendPerCover = currentTargets.avgSpendPerCover
   const dayTargets = currentTargets.days
 
-  // Need per-date core revenue/covers lookups for "this week"'s actuals —
-  // not returned by computeWeeklyRevenueTargets (it only needs weekday
-  // aggregates), so queried again here, same filter/window.
-  const corePlaceholders = CORE_REVENUE_ACCOUNT_NUMBERS.map(() => '?').join(',')
-  const coreRevenueRows = db.prepare(`
-    SELECT dli.date AS date, SUM(dli.amount) AS revenue
-    FROM daily_line_items dli JOIN accounts a ON a.id = dli.account_id
-    WHERE a.account_number IN (${corePlaceholders}) AND a.is_active = 1 AND dli.date >= ?
-    GROUP BY dli.date
-  `).all(...CORE_REVENUE_ACCOUNT_NUMBERS, NEW_LOCATION_START) as { date: string, revenue: number }[]
-  const coreRevenueByDate = new Map(coreRevenueRows.map(r => [r.date, r.revenue]))
-
-  // Event Sales (4100s) by day, only to recognize event nights (see isEventNight) — a night
-  // like a ticketed dinner posts to these accounts, not core, and shouldn't read as a $0 miss.
-  const eventRevenueRows = db.prepare(`
-    SELECT dli.date AS date, SUM(dli.amount) AS revenue
-    FROM daily_line_items dli JOIN accounts a ON a.id = dli.account_id
-    WHERE a.account_number >= ? AND a.account_number < ? AND a.is_active = 1 AND dli.date >= ?
-    GROUP BY dli.date
-  `).all(EVENT_REVENUE_RANGE.from, EVENT_REVENUE_RANGE.toExclusive, NEW_LOCATION_START) as { date: string, revenue: number }[]
-  const eventRevenueByDate = new Map(eventRevenueRows.map(r => [r.date, r.revenue]))
-
-  const coversSinceMoveRows = db.prepare('SELECT date, covers FROM daily_toast_metrics WHERE date >= ?').all(NEW_LOCATION_START) as { date: string, covers: number }[]
-  const coversByDate = new Map(coversSinceMoveRows.map(r => [r.date, r.covers]))
-
-  // A Tue-Sun week's actual (core revenue, same definition the target itself is built from —
-  // total revenue would double-count event/catering swings the target deliberately excludes) vs.
-  // target, capped at asOfDate so a night that hasn't happened yet just shows its target.
-  // An event night has no per-night hit/miss, but its event revenue does count toward the week:
-  // its own target stays in expected-by-now and its event income is added to the actual, so the
-  // night replaces regular service instead of silently dropping out. Event income on an ordinary
-  // night is not added (the goal is built from core dine-in revenue).
-  function weekFor(monday: string) {
-    const days = dayTargets.map((_, i) => {
-      const date = addDaysIso(monday, i + 1) // Tue = Monday+1 .. Sun = Monday+6
-      const target = weekly.forDate(date).days[i]
-      const hasHappened = date <= asOfDate!
-      const eventRevenue = hasHappened ? (eventRevenueByDate.get(date) ?? 0) : 0
-      const eventNight = hasHappened && target.dollarTarget != null && isEventNight(coreRevenueByDate.get(date) ?? 0, eventRevenue, target.dollarTarget)
-      return {
-        ...target,
-        date,
-        hasHappened,
-        eventNight,
-        eventRevenue,
-        actualRevenue: hasHappened ? (coreRevenueByDate.get(date) ?? null) : null,
-        actualCovers: hasHappened ? (coversByDate.get(date) ?? null) : null
-      }
-    })
-    const elapsed = days.filter(d => d.hasHappened)
-    return {
-      mondayOf: monday,
-      days,
-      toDate: {
-        actualRevenue: elapsed.reduce((s, d) => s + (d.actualRevenue ?? 0) + (d.eventNight ? d.eventRevenue : 0), 0),
-        eventRevenue: elapsed.reduce((s, d) => s + (d.eventNight ? d.eventRevenue : 0), 0),
-        targetRevenue: elapsed.reduce((s, d) => s + (d.dollarTarget ?? 0), 0),
-        actualCovers: elapsed.reduce((s, d) => s + (d.actualCovers ?? 0), 0),
-        targetCovers: elapsed.reduce((s, d) => s + (d.coversTarget ?? 0), 0)
-      },
-      fullWeekTarget: days.reduce((s, d) => s + (d.dollarTarget ?? 0), 0)
-    }
-  }
-  // "This week" is the week of the next night to come (Kit, 2026-12-07): once Sunday is synced,
-  // the week just finished becomes last week and this week is the coming Tue-Sun.
-  const thisWeekMonday = mondayOf(addDaysIso(asOfDate, 1))
-  const thisWeek = weekFor(thisWeekMonday)
-  const lastWeek = weekFor(addDaysIso(thisWeekMonday, -7))
-  const nextWeek = weekFor(addDaysIso(thisWeekMonday, 7))
-
-  // Last night = the latest synced night the restaurant was open (Toast covers >= the open-day
-  // floor); on a Tuesday that's Sunday, not the closed Monday.
-  const lastOpenRow = db.prepare('SELECT MAX(date) AS date FROM daily_toast_metrics WHERE date <= ? AND covers >= ?')
-    .get(asOfDate, MIN_COVERS_FOR_OPEN_DAY) as { date: string | null }
-  const lastNightDate = lastOpenRow.date ?? asOfDate
-  const lastNightDow = new Date(`${lastNightDate}T00:00:00Z`).getUTCDay()
-  const lastNightTarget = lastNightDow === 1 ? null : weekly.forDate(lastNightDate).days[(lastNightDow + 5) % 7] ?? null
+  // The night-by-night weeks and last night that the Nights page read from here moved to Summary
+  // (server/utils/home-summary.ts) when Nights was merged into it (2026-12-08).
 
   // ---- Suggested weekly goal: what's needed to cover Labor + Opex + real
   // loan principal (QBO's P&L has no principal line — see CLAUDE.md's Debt
@@ -383,28 +279,12 @@ export default defineEventHandler((event) => {
     suggestedWeeklyGoal = weeklyFixedCosts / (1 - cogsPct)
   }
 
-  // Toast POS metrics (covers, labor hours) for last night — see
-  // daily_toast_metrics in schema.sql. Null if Toast hasn't synced this
-  // date yet (not connected, or the sync ran before Toast credentials
-  // were configured) — the client falls back to its own "not available"
-  // state rather than a fabricated number.
-  const toastRow = db.prepare('SELECT covers, labor_hours AS laborHours FROM daily_toast_metrics WHERE date = ?').get(lastNightDate) as { covers: number, laborHours: number } | undefined
-
   const payload = {
     asOfDate,
     asOfYear,
     asOfMonth,
     asOfDay,
     lastSync: lastSyncRow ?? null,
-    lastNight: {
-      date: lastNightDate,
-      revenue: revenueOn(lastNightDate),
-      coreRevenue: coreRevenueByDate.get(lastNightDate) ?? null,
-      dollarTarget: lastNightTarget?.dollarTarget ?? null,
-      coversTarget: lastNightTarget?.coversTarget ?? null,
-      lastWeek: { date: lastWeekDate, revenue: revenueOn(lastWeekDate) },
-      lastYear: { date: lastYearDate, revenue: revenueOn(lastYearDate) }
-    },
     month: {
       actuals: categoryTotalsForRange(monthStart, asOfDate),
       budget: budgetTotalsForMonths(asOfYear, [asOfMonth]),
@@ -420,7 +300,6 @@ export default defineEventHandler((event) => {
         .filter(m => monthlyBudgetsByCategory.revenue[m - 1] == null).length
     },
     benchmarks,
-    toast: toastRow ?? null,
     weeklyTargets: {
       benchmarkAmount: weeklyBenchmarkAmount,
       benchmarkUpdatedAt: weekly.benchmarkUpdatedAt,
@@ -430,9 +309,6 @@ export default defineEventHandler((event) => {
       excludedNights: weekly.excludedNights,
       days: dayTargets,
       closureNote: currentTargets.from ? currentTargets.note : null,
-      lastWeek,
-      thisWeek,
-      nextWeek,
       suggestedWeeklyGoal: {
         amount: suggestedWeeklyGoal,
         laborMonthEstimate,
