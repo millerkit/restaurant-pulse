@@ -6,6 +6,9 @@
 //   December sales    = last December's sales x growth, where growth = cards sold Sep 1 → the last synced
 //                       day this year ÷ the same days last year (clamped to GROWTH_MIN..GROWTH_MAX).
 //                       Last December's level (growth 1) is the low case.
+//   Pace (2026-12-09)  = once December starts, December sold so far ÷ the share of last December that had sold by
+//                       the same day (last December's curve). The final estimate blends it with the growth estimate,
+//                       weighted by that share: early on it is mostly growth, late in the month mostly pace.
 //   December redeemed = average daily redemptions over the same window x 31 (December usually runs lower,
 //                       so this leans cautious).
 //   Still to come     = whatever of those December hasn't already synced: sold is the estimate less December
@@ -17,6 +20,8 @@ export const GIFT_CARD_GROWTH_MIN = 0.5
 export const GIFT_CARD_GROWTH_MAX = 3
 // The comparison window starts here each year (month-day).
 const WINDOW_START_MMDD = '09-01'
+// Below this share of last December sold by today, the curve is too thin to extrapolate from.
+const PACE_MIN_SHARE = 0.05
 
 export type GiftCardDay = { date: string, sold: number, redeemed: number }
 
@@ -30,6 +35,11 @@ export type DecemberGiftCardEstimate = {
   growthClamped: boolean
   lastDecemberSold: number
   decemberBeforeSold: number | null
+  growthEstimate: number
+  paceEstimate: number | null
+  // Share of last December already sold by this date, and the weight the pace estimate got in the blend.
+  lastYearShare: number | null
+  paceWeight: number
   estimatedSold: number
   estimatedRedeemed: number
   decemberSoldSoFar: number
@@ -71,13 +81,29 @@ export function estimateDecemberGiftCards(days: GiftCardDay[], throughDate: stri
   const growth = Math.min(GIFT_CARD_GROWTH_MAX, Math.max(GIFT_CARD_GROWTH_MIN, rawGrowth))
 
   const windowDays = daysBetween(windowStart, windowEnd) + 1
-  const estimatedSold = lastDecemberSold * growth
+  const growthEstimate = lastDecemberSold * growth
   const estimatedRedeemed = (sum(days, windowStart, windowEnd, 'redeemed') / windowDays) * 31
 
   const inDecember = throughDate >= `${year}-12-01`
   const decemberSoldSoFar = inDecember ? sum(days, `${year}-12-01`, throughDate, 'sold') : 0
   const decemberRedeemedSoFar = inDecember ? sum(days, `${year}-12-01`, throughDate, 'redeemed') : 0
   const decemberDaysLeft = inDecember ? daysBetween(throughDate, `${year}-12-31`) : 31
+
+  // Pace: only once December has begun and last December had enough sold by this date to be a usable curve.
+  let paceEstimate: number | null = null
+  let lastYearShare: number | null = null
+  let paceWeight = 0
+  if (inDecember) {
+    const lastYearSoFar = sum(days, `${year - 1}-12-01`, `${year - 1}-${throughDate.slice(5)}`, 'sold')
+    lastYearShare = lastYearSoFar / lastDecemberSold
+    if (lastYearShare >= PACE_MIN_SHARE) {
+      paceEstimate = Math.min(lastDecemberSold * GIFT_CARD_GROWTH_MAX, decemberSoldSoFar / lastYearShare)
+      paceWeight = Math.min(1, lastYearShare)
+    }
+  }
+  const blended = paceEstimate === null ? growthEstimate : paceWeight * paceEstimate + (1 - paceWeight) * growthEstimate
+  // Never below what has already sold.
+  const estimatedSold = Math.max(blended, decemberSoldSoFar)
 
   const remainingSold = Math.max(0, estimatedSold - decemberSoldSoFar)
   const remainingRedeemed = estimatedRedeemed * decemberDaysLeft / 31
@@ -93,6 +119,10 @@ export function estimateDecemberGiftCards(days: GiftCardDay[], throughDate: stri
     growthClamped: growth !== rawGrowth,
     lastDecemberSold: r2(lastDecemberSold),
     decemberBeforeSold: beforeSold > 0 ? r2(beforeSold) : null,
+    growthEstimate: r2(growthEstimate),
+    paceEstimate: paceEstimate === null ? null : r2(paceEstimate),
+    lastYearShare: lastYearShare === null ? null : Math.round(lastYearShare * 1000) / 1000,
+    paceWeight: Math.round(paceWeight * 1000) / 1000,
     estimatedSold: r2(estimatedSold),
     estimatedRedeemed: r2(estimatedRedeemed),
     decemberSoldSoFar: r2(decemberSoldSoFar),

@@ -7233,3 +7233,12 @@ Kit tracked the Latest forecast card before the Jan 1, 2027 payroll moved to Dec
 added back to Net Income (`covenantScoped.paychecks.extraLabor`, the same one-paycheck figure as the covenant's
 52-paycheck line), then the same cash-left-after-loans / gift card lines. Shown only while the year has a 53rd
 paycheck and a forecast scenario exists. **Temporary: delete the `noDec31` computed and its card after Dec 31, 2026.**
+
+
+## 2026-12-09: December gift card estimate follows pace
+
+Kit asked whether the estimate could keep refining itself. It was frozen at last December × fall growth (window ended Nov 30);
+December's own sales were only subtracted. `estimateDecemberGiftCards` now also computes a pace estimate (December sold so far ÷ share of
+last December sold by the same day), blended with the growth estimate by that share (min 5% to use, capped at 3× last December), floored at
+what has sold. Card note on Cash & Loans shows the pace line. Checked on synthetic data only (local DB has no gift card history): weight
+~0 on Dec 2, 12% on Dec 8, 58% on Dec 20. Lumpy early days are why the weight is the share, not a fixed blend. Low case unchanged.

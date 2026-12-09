@@ -68,7 +68,9 @@ Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends
   **December estimate** (2026-12-01, `server/utils/gift-card-estimate.ts`, shown Nov 1 – Dec 30): last December's sales × growth
   (cards sold Sep 1 → last synced day vs. the same days last year, clamped 0.5–3×), less redemptions at that window's daily
   average; only the part December hasn't synced yet is added, as a second "With December's expected gift cards" line; low case
-  = last December's level. The sync now keeps 2440 history from Jan 1 two years back (`giftCardHistoryStart`); the cushion
+  = last December's level. **Pace (2026-12-09)**: once December starts the estimate blends in last December's curve
+  (December sold so far ÷ the share of last December sold by the same date), weighted by that share (ignored under 5%), never below
+  what has sold; so it self-corrects daily and leans on pace late in the month. The sync now keeps 2440 history from Jan 1 two years back (`giftCardHistoryStart`); the cushion
   still sums only from `GIFT_CARD_TRACKING_START`.
 - **Old-location assets**: catch-up depreciation JE imported 2025-12-31 via Retained Earnings; Section 179
   on the new location is undecided until 2026 tax prep (see history).

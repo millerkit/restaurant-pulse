@@ -29,7 +29,7 @@ type ReserveSustainability = {
 type YearProjection = { principal: number, catchUpInterest: number, reserveFundedPrincipal: number, reserveFundedCatchUpInterest: number, depreciation: number, reserveTransfers: number, preOpeningNonCashAddBack: number, loanCashNeeded: number, remainingLoanCashNeeded: number, remainingSbaPrincipal: number, remainingTransfers: number, remainingTransferCount: number, minimumWeeklyTransfer: number | null, minimumDepositsBeforeCatchUp: number | null, yearEndBufferNeeded: number | null, weeksBeforeCatchUp: number | null, plannedRemainingTransfers: number, weeklyTransferAmount: number, breakevenNetIncome: number, giftCardCushion: number, giftCardWeeklyRate: number | null, giftCards: GiftCards | null, giftCardDecemberEstimate?: GiftCardDecemberEstimate | null }
 type GiftCards = { startDate: string, throughDate: string, syncedAt: string, sold: number, redeemed: number, net: number }
 // server/utils/gift-card-estimate.ts
-type GiftCardDecemberEstimate = { year: number, windowStart: string, windowEnd: string, soldThisYear: number, soldLastYear: number, growth: number, growthClamped: boolean, lastDecemberSold: number, decemberBeforeSold: number | null, estimatedSold: number, estimatedRedeemed: number, decemberSoldSoFar: number, decemberRedeemedSoFar: number, decemberDaysLeft: number, remainingSold: number, remainingRedeemed: number, remainingNet: number, lowRemainingNet: number }
+type GiftCardDecemberEstimate = { year: number, windowStart: string, windowEnd: string, soldThisYear: number, soldLastYear: number, growth: number, growthClamped: boolean, growthEstimate: number, paceEstimate: number | null, lastYearShare: number | null, paceWeight: number, lastDecemberSold: number, decemberBeforeSold: number | null, estimatedSold: number, estimatedRedeemed: number, decemberSoldSoFar: number, decemberRedeemedSoFar: number, decemberDaysLeft: number, remainingSold: number, remainingRedeemed: number, remainingNet: number, lowRemainingNet: number }
 type Covenant = {
   minimumRatio: number
   testYear: number
@@ -491,7 +491,12 @@ async function submitPlan() {
                 <div><span class="gift-label">If December only matches last year</span><strong>{{ fmtSigned(decEstimate.lowRemainingNet) }}</strong></div>
               </div>
               <div class="section-note">
-                Last December's {{ fmt(decEstimate.lastDecemberSold) }} × {{ decEstimate.growth.toFixed(2) }} (this fall's sales vs. last fall), less expected redemptions.
+                <template v-if="decEstimate.paceEstimate !== null && decEstimate.lastYearShare !== null">
+                  Pace: {{ Math.round(decEstimate.lastYearShare * 100) }}% of last December's {{ fmt(decEstimate.lastDecemberSold) }} was sold by now, so this December is on track for {{ fmt(decEstimate.paceEstimate) }}. Blended {{ Math.round(decEstimate.paceWeight * 100) }}% pace, rest the fall-growth estimate of {{ fmt(decEstimate.growthEstimate) }}, less expected redemptions.
+                </template>
+                <template v-else>
+                  Last December's {{ fmt(decEstimate.lastDecemberSold) }} × {{ decEstimate.growth.toFixed(2) }} (this fall's sales vs. last fall), less expected redemptions.
+                </template>
               </div>
             </div>
           </template>
