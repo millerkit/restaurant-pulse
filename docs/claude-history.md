@@ -7261,7 +7261,7 @@ Savage 5,287.50, Schaefer 10,575.00, Gilreath 5,137.50, Mis 5,037.50, Price 2,32
 
 ## 2027 loan payment schedule and import files, 2026-12-10
 
-Generated SaasAnt imports for all 2027 loan payments (folder above, with a READ ME FIRST text file). Investor-7 bills (84, installments
+Generated SaasAnt imports for all 2027 loan payments (one `2027-MM-DD - …` folder per import date under `Loan_Payment_Imports/`, with a READ ME FIRST text file). Investor-7 bills (84, installments
 2-13, standard amortization from each note's fixed payment); Jones expenses (balance 138,563.37 after 12/15/26, 3.82% monthly); SBA
 expenses from Eastern Bank Savings 3336 (balance 481,682.02 after 12/12/26; rate 7.45% actual/360 fitted from Sep-Dec 2026, which it
 reproduces to the cent; ends 2027 at 442,800.54); Miller Jul-Dec payments (146,805.64 after capitalizing 3,645.80, 3.82%), plus a 6/15/27

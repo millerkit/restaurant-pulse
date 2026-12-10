@@ -50,7 +50,7 @@ Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends
   ($61,693.48 across the 7 original investor notes = reserve target): per lender a catch-up bill (interest from funding
   date through 12/20, 30/360, $50,562.50) plus installment #1 ($11,130.98); the notes require both on the first
   installment date (see history 2026-12-10). QBO bills and the accrual true-up are imported; bills paid Dec 21.
-  **2027 schedule** (import files in `Documents/Work/Urban Hearth/Loans/Loan_Payment_Imports/2027 - Jan-Dec loan payments (12 months)/`,
+  **2027 schedule** (import files in `Documents/Work/Urban Hearth/Loans/Loan_Payment_Imports/`, one `2027-MM-DD - …` folder per import date,
   see history 2026-12-10): SBA $6,161.18 on the 12th (interest = balance × 7.45% × actual days ÷ 360); Jones $2,750.31 on the 15th;
   investor-7 $11,130.98 on the 20th (installments 2-13); Miller $2,913.91 on the 15th from Jul 15 only. $20,042.47 a month Jan-Jun,
   $22,956.38 Jul-Dec, $257,993.10 for 2027 (ties to the `loan_schedule` reserve draws). **Miller note deferred**: no
