@@ -46,8 +46,10 @@ Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends
 - **Loans**: 10 loans in `loan_schedule` (Eastern Bank SBA, QBO account 2740, plus 9 investor notes; the
   Price note is 2702). **Every loan payment draws from the Loan Reserve bank account** (1002 in the QBO register export;
   older code comments say 1005): investor
-  notes since 2026-08-15, SBA from 2026-11-01 (`SBA_VIA_RESERVE_FROM`). Big Dec 20, 2026 catch-up payment
-  ($61,693.48 across the 7 original investor notes = reserve target). **Miller note deferred**: no
+  notes since 2026-08-15, SBA from 2026-11-01 (`SBA_VIA_RESERVE_FROM`). Dec 20, 2026 payment
+  ($61,693.48 across the 7 original investor notes = reserve target): per lender a catch-up bill (interest from funding
+  date through 12/20, 30/360, $50,562.50) plus installment #1 ($11,130.98); the notes require both on the first
+  installment date (see history 2026-12-10). QBO bills and the accrual true-up are imported; bills paid Dec 21. **Miller note deferred**: no
   payments Nov 15 2026 – Jun 15 2027, $3,645.80 interest capitalized, then 55 × $2,913.91 from Jul 15
   2027 (applied to production; amendment drafted; QBO needs a monthly interest accrual JE).
 - **Bank covenant**: Eastern Bank DSCR ≥ 1.25x, tested annually from FY2026, EBITDA ÷ all annual P&I.
@@ -373,7 +375,8 @@ rows, comps/discounts per person; scheduled vs. actual hours needs a new Toast A
   non-recurring add-backs; (d) does EBITDA count a one-time gain on asset sale. **Accountant**: is
   depreciation being posted (it's $0)? If booked, the covenant's depreciation add-back must read actuals.
 - **7020 Loan Interest, Dec 2026**: re-verify against real December actuals after Dec 20 (it depends on
-  pre-loaded QBO transactions).
+  pre-loaded QBO transactions). Expect $5,826.48 for the 7 notes ($2,201.48 true-up + $3,625 installment interest)
+  plus SBA and Miller. The Miller accrual template (next 12/31) keeps running; end it when its payments start Jul 2027.
 - **Toast covers backfill in production** further back (for Seasonal Trends' multi-year comparison), and
   confirm production `capacity_areas` capacities match seats × turns (Settings › Restaurant Setup saves fix
   this).

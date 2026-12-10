@@ -7242,3 +7242,19 @@ December's own sales were only subtracted. `estimateDecemberGiftCards` now also 
 last December sold by the same day), blended with the growth estimate by that share (min 5% to use, capped at 3× last December), floored at
 what has sold. Card note on Cash & Loans shows the pace line. Checked on synthetic data only (local DB has no gift card history): weight
 ~0 on Dec 2, 12% on Dec 8, 58% on Dec 20. Lumpy early days are why the weight is the share, not a fixed blend. Low case unchanged.
+
+
+## 2026-12-10: Dec 20 investor loan payments in QBO
+
+Kit imported (SaasAnt) an accrual true-up journal (`ACCRUED_12-20-2026`, $2,201.48, Loan Interest / Accrued Interest Payable 2352)
+and 14 lender bills dated 12/20/26: per lender a catch-up bill (`CU_`, debits 2352) and an installment bill (`PMT_`, interest to
+7020, principal to the lender's Notes Payable). Catch-up = 30/360 days from funding date x principal x rate / 360: Chen 17,900.00,
+Savage 5,287.50, Schaefer 10,575.00, Gilreath 5,137.50, Mis 5,037.50, Price 2,325.00, Reid 4,300.00 = 50,562.50. Installments total
+11,130.98 (3,625 interest + 7,505.98 principal). Dec 20 is a Sunday; ACH settles Dec 21, bills paid from the reserve (1002).
+- **Verified**: 2352 held 48,361.02 for the seven notes at 11/30 (the Jones/Miller accruals and Aug payments net to 0; Miller's
+  455.73 is separate). Per lender, accrued + true-up = catch-up to the cent, allocating the 5/31 lump (1,906.85) and the monthly
+  3,625 lumps by monthly interest. After importing the bills 2352 = 455.73 (Miller only).
+- **Overlap question closed**: the notes charge an additional interest-only payment (funding date to the first installment date),
+  paid with installment #1, on top of the fixed installment. Both are owed; no reduction.
+- The Private Loans Accrued Interest recurring template ended after 6 occurrences (last 11/30/2026), so nothing posts 12/31 for
+  the 7 notes. The Miller Loan Accrued Interest template (2727) continues. Day count (30/360) is an assumption; the notes are silent.
