@@ -25,6 +25,7 @@ import { ensureForecastsFresh } from '../utils/capacity-forecast'
 // "As of" mirrors dashboard.get.ts: the latest date actually present in
 // daily_line_items, not wall-clock "today."
 import { CORE_REVENUE_ACCOUNT_NUMBERS } from '../utils/core-revenue'
+import { groupAreas } from '#shared/utils/area-groups'
 
 function addDaysIso(iso: string, n: number): string {
   const d = new Date(`${iso}T00:00:00Z`)
@@ -247,6 +248,49 @@ export default defineEventHandler((event) => {
     })
   }
 
+  // Area groups for the Covers & Spend month card (2026-12-10): Bar and Salon together, the
+  // rest alone (shared/utils/area-groups.ts). Actual = the members' summed covers and Toast
+  // revenue over the nights any member had guests (capped at asOfDate); planned guests a night
+  // and spend per guest = the members' expected covers summed per night the group is open,
+  // spend weighted by those covers. Same units as areaBreakdownForMonth above.
+  const groups = groupAreas(areas)
+  function groupBreakdownForMonth(startIso: string, endIso: string) {
+    const cappedEnd = endIso > asOfDate! ? asOfDate! : endIso
+    return groups.map((g) => {
+      let plannedCovers = 0, plannedRevenue = 0, plannedNights = 0
+      for (let d = new Date(`${startIso}T00:00:00Z`); d <= new Date(`${endIso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
+        if (d.getUTCDay() === 1) continue
+        const iso = d.toISOString().slice(0, 10)
+        let open = false
+        for (const a of g.members) {
+          const e = areaExpectedOn(a, iso)
+          if (!e) continue
+          open = true
+          plannedCovers += e.covers
+          plannedRevenue += e.covers * (a.per_cover_revenue_food + a.per_cover_revenue_beverage)
+        }
+        if (open) plannedNights++
+      }
+      let actual: { covers: number, revenue: number, nights: number } | null = null
+      if (startIso <= asOfDate!) {
+        const ids = g.members.map(a => a.id)
+        actual = db.prepare(`
+          SELECT COALESCE(SUM(covers), 0) AS covers, COALESCE(SUM(revenue), 0) AS revenue, COUNT(DISTINCT date) AS nights
+          FROM daily_toast_area_metrics WHERE date BETWEEN ? AND ? AND area_id IN (${ids.map(() => '?').join(',')})
+        `).get(startIso, cappedEnd, ...ids) as { covers: number, revenue: number, nights: number }
+      }
+      return {
+        key: g.key,
+        label: g.label,
+        plannedCoversPerNight: plannedNights > 0 ? plannedCovers / plannedNights : null,
+        plannedPerCover: plannedCovers > 0 ? plannedRevenue / plannedCovers : null,
+        actualNights: actual?.nights ?? 0,
+        actualCoversPerNight: actual && actual.nights > 0 ? actual.covers / actual.nights : null,
+        actualPerCover: actual && actual.covers > 0 ? actual.revenue / actual.covers : null
+      }
+    })
+  }
+
   // ---- The four quick-look periods -----------------------------------
   const thisWeekStart = mondayOf(asOfDate)
   const thisWeekEnd = addDaysIso(thisWeekStart, 6)
@@ -274,7 +318,8 @@ export default defineEventHandler((event) => {
       holidayClosures: [...replaced.values()].filter(n => n.date.startsWith(`${monthsYear}-${String(month).padStart(2, '0')}`)).length,
       replacedNightList: [...replaced.values()].filter(n => n.date.startsWith(`${monthsYear}-${String(month).padStart(2, '0')}`)).map(n => ({ date: n.date, kind: n.kind, expectedRevenue: n.expectedRevenue, name: n.holiday ?? n.note })),
       ...periodFor(start, end),
-      areaBreakdown: areaBreakdownForMonth(month, start, end)
+      areaBreakdown: areaBreakdownForMonth(month, start, end),
+      groupBreakdown: groupBreakdownForMonth(start, end)
     }
   })
 

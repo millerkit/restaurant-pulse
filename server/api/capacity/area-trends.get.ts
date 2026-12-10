@@ -17,13 +17,14 @@
 //   no-revenue event) are listed in area_night_exclusions and skipped for that area only.
 import { MIN_COVERS_FOR_OPEN_DAY } from '../../utils/core-revenue'
 import { neverOpenOn } from '#shared/utils/area-hours'
+import { groupAreas } from '#shared/utils/area-groups'
 import { loadPlannedNights } from '../../utils/special-nights'
 
 const TREND_WEEKS = 12
 type AreaRow = { id: number, name: string, novApr: number | null, mayOct: number | null, closedDows: string | null, closedFrom: string | null }
 type Sum = { covers: number, nights: number }
 type AreaTrend = {
-  areaId: number, areaName: string, capacity: number | null,
+  key: string, areaName: string, capacity: number | null,
   recent4WeekCoversPerNight: number | null,
   prior4WeekCoversPerNight: number | null,
   points: { weekStart: string, nights: number, coversPerNight: number | null }[]
@@ -101,13 +102,17 @@ export default defineEventHandler(() => {
     return n > 0 ? c / n : null
   }
 
-  const areaTrends: AreaTrend[] = areas.map((a) => {
+  // One row per area group (2026-12-10): Bar and Salon together as "Bar & Salon", the rest alone
+  // (shared/utils/area-groups.ts). A night counts for a group when any member was open; its covers
+  // are the open members' covers summed, its capacity the members' capacities summed.
+  const areaTrends: AreaTrend[] = groupAreas(areas).map((g) => {
     const sums = new Map<string, Sum>()
     for (const d of openDates) {
-      if (!areaOpen(a, d)) continue
+      const open = g.members.filter(a => areaOpen(a, d))
+      if (!open.length) continue
       const w = weekStart(d)
       const s = sums.get(w) ?? { covers: 0, nights: 0 }
-      s.covers += coversByKey.get(`${d}|${a.id}`) ?? 0
+      for (const a of open) s.covers += coversByKey.get(`${d}|${a.id}`) ?? 0
       s.nights += 1
       sums.set(w, s)
     }
@@ -115,11 +120,12 @@ export default defineEventHandler(() => {
       const s = sums.get(w)
       return { weekStart: w, nights: s?.nights ?? 0, coversPerNight: s && s.nights > 0 ? s.covers / s.nights : null }
     })
+    const caps = g.members.map(capNow).filter((c): c is number => c != null && c > 0)
     // Pooled by nights (not an average of weekly averages).
     return {
-      areaId: a.id,
-      areaName: a.name,
-      capacity: capNow(a),
+      key: g.key,
+      areaName: g.label,
+      capacity: caps.length ? caps.reduce((t, c) => t + c, 0) : null,
       recent4WeekCoversPerNight: pool(weeks.slice(-4).map(w => sums.get(w))),
       prior4WeekCoversPerNight: pool(weeks.slice(-8, -4).map(w => sums.get(w))),
       points

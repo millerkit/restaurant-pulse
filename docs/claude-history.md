@@ -7275,3 +7275,27 @@ Kit asked for pace to count more early. Weight was the share itself (13% on Dec 
 5% → 22%, 13% → 36%, 30% → 55%, 58% → 76%, 100% → 100%. Dec 9 real figures would give about $43.6K ($4,900 pace-implied $38.9K, growth $46.4K).
 
 Production write 2026-12-10 (Kit's approval): 7020 Loan Interest Dec 2026 budget 9,730.00 -> 9,740.64 (7 notes 5,826.48 + SBA 3,010.01 + Jones 448.42 + Miller accrual 455.73). 2027 months already matched `loan_schedule` plus the Miller accrual Jan-Jun. One-row update, backup taken and deleted.
+
+## 2026-12-10: Covers & Spend simplified
+
+Kit found the page too busy. Changes (`app/pages/capacity/index.vue`, `server/api/capacity.get.ts`, `server/api/capacity/area-trends.get.ts`,
+new `shared/utils/area-groups.ts`):
+- **The month comes first.** The four period cards (last month, last week, this month, this week) and the separate By Month section
+  became one month card with the month picker in it, defaulting to the current month: guests a night and spend per guest vs. plan, then a
+  small table by area group. Bar and Salon are one group, "Bar & Salon" (summed covers and Toast revenue over nights either had guests;
+  plan = members' expected covers summed per open night, spend weighted by those covers). Outdoor is hidden in a month it is closed and empty.
+- **Bug fixed**: the old month card's last line compared covers and revenue *to date* against the *whole month's* expected totals
+  ("583 covers vs. 2,154 expected" on Dec 9) and showed the whole month's operating days. The card now shows only rates vs. plan, plus a
+  plain "N guests · $X dine-in sales · N nights through <date>" line.
+- **Recent** table: last week and last month only. This week was dropped: 2 nights, and these figures don't leave out buyouts or events
+  ($160.66 a guest on Dec 9). Summary covers the week night by night.
+- **Fill % removed from the cards**: it is covers ÷ capacity, so it restated guests a night. The trend table keeps 4-week fill.
+  Note: the weekly rows are judged against today's model, the month against its frozen `month_start` snapshot (unchanged).
+- **Chips carry a mark** (✓ at/above plan, ▼ below, ⚠ well short; "on plan" when the difference rounds to 0), so the colour legend
+  and the code-name footer were removed.
+- The weekly trend groups Bar & Salon too (summed covers, summed capacity), and its long list of left-out nights became a hover note.
+- **Average covers by night** table became "Guests by night of the week": a bar per night (12-week average) with a line for the last
+  4 weeks; ▲/▼ only for moves of 5% or more. Kit had asked about a line chart; weekdays are categories, so a line would suggest a
+  continuity that isn't there.
+- Not checked against production data: local data ends Jul 31 (daily_line_items) / Nov 4 (area metrics). Bar's high spend per guest in
+  December ($139 vs. $62 plan) may be low bar guest counts (walk-ins without a guest count); grouping with Salon softens but doesn't fix it.
