@@ -8,7 +8,7 @@
 //                       Last December's level (growth 1) is the low case.
 //   Pace (2026-12-09)  = once December starts, December sold so far ÷ the share of last December that had sold by
 //                       the same day (last December's curve). The final estimate blends it with the growth estimate,
-//                       weighted by that share: early on it is mostly growth, late in the month mostly pace.
+//                       weighted by the square root of that share (2026-12-10; 13% sold → 36% pace, 58% → 76%), so pace counts early without owning a lumpy start.
 //   December redeemed = average daily redemptions over the same window x 31 (December usually runs lower,
 //                       so this leans cautious).
 //   Still to come     = whatever of those December hasn't already synced: sold is the estimate less December
@@ -98,7 +98,7 @@ export function estimateDecemberGiftCards(days: GiftCardDay[], throughDate: stri
     lastYearShare = lastYearSoFar / lastDecemberSold
     if (lastYearShare >= PACE_MIN_SHARE) {
       paceEstimate = Math.min(lastDecemberSold * GIFT_CARD_GROWTH_MAX, decemberSoldSoFar / lastYearShare)
-      paceWeight = Math.min(1, lastYearShare)
+      paceWeight = Math.sqrt(Math.min(1, lastYearShare))
     }
   }
   const blended = paceEstimate === null ? growthEstimate : paceWeight * paceEstimate + (1 - paceWeight) * growthEstimate

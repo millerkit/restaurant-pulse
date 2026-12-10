@@ -7268,3 +7268,8 @@ reproduces to the cent; ends 2027 at 442,800.54); Miller Jul-Dec payments (146,8
 stub accrual (455.69 = 3,645.80 less seven month-end accruals of 455.73) and the 6/15/27 capitalization JE (Dr 2352, Cr Miller note).
 Reserve draws: 20,042.47 a month Jan-Jun, 22,956.38 Jul-Dec, 257,993.10 for 2027 (273,513.36 before the Miller deferral, less 15,520.26).
 Miller files wait for the signed amendment; the Miller accrual template must stop after 5/31/27 or 2352 will be 455.73 too high.
+
+## 2026-12-10: pace weight raised to sqrt(share)
+
+Kit asked for pace to count more early. Weight was the share itself (13% on Dec 9, estimate barely moved from $46.4K to $45.5K); now sqrt(share):
+5% → 22%, 13% → 36%, 30% → 55%, 58% → 76%, 100% → 100%. Dec 9 real figures would give about $43.6K ($4,900 pace-implied $38.9K, growth $46.4K).
