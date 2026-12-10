@@ -7273,3 +7273,5 @@ Miller files wait for the signed amendment; the Miller accrual template must sto
 
 Kit asked for pace to count more early. Weight was the share itself (13% on Dec 9, estimate barely moved from $46.4K to $45.5K); now sqrt(share):
 5% → 22%, 13% → 36%, 30% → 55%, 58% → 76%, 100% → 100%. Dec 9 real figures would give about $43.6K ($4,900 pace-implied $38.9K, growth $46.4K).
+
+Production write 2026-12-10 (Kit's approval): 7020 Loan Interest Dec 2026 budget 9,730.00 -> 9,740.64 (7 notes 5,826.48 + SBA 3,010.01 + Jones 448.42 + Miller accrual 455.73). 2027 months already matched `loan_schedule` plus the Miller accrual Jan-Jun. One-row update, backup taken and deleted.

@@ -382,7 +382,7 @@ rows, comps/discounts per person; scheduled vs. actual hours needs a new Toast A
   Jul-Dec payments); the QBO Miller accrual template must end after 5/31/27. Order and checks are in the folder's read-me.
 - **7020 Loan Interest, Dec 2026**: re-verify against real December actuals after Dec 20 (it depends on
   pre-loaded QBO transactions). Expect $5,826.48 for the 7 notes ($2,201.48 true-up + $3,625 installment interest)
-  plus SBA and Miller. The Miller accrual template (next 12/31) keeps running; end it when its payments start Jul 2027.
+  plus SBA and Miller, $9,740.64 in all; Dec's 7020 budget was set to that on 2026-12-10 (was $9,730). The Miller accrual template (next 12/31) keeps running; end it when its payments start Jul 2027.
 - **Toast covers backfill in production** further back (for Seasonal Trends' multi-year comparison), and
   confirm production `capacity_areas` capacities match seats × turns (Settings › Restaurant Setup saves fix
   this).
