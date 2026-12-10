@@ -49,7 +49,11 @@ Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends
   notes since 2026-08-15, SBA from 2026-11-01 (`SBA_VIA_RESERVE_FROM`). Dec 20, 2026 payment
   ($61,693.48 across the 7 original investor notes = reserve target): per lender a catch-up bill (interest from funding
   date through 12/20, 30/360, $50,562.50) plus installment #1 ($11,130.98); the notes require both on the first
-  installment date (see history 2026-12-10). QBO bills and the accrual true-up are imported; bills paid Dec 21. **Miller note deferred**: no
+  installment date (see history 2026-12-10). QBO bills and the accrual true-up are imported; bills paid Dec 21.
+  **2027 schedule** (import files in `Documents/Work/Urban Hearth/Loans/Loan_Payment_Imports/2027 - Jan-Dec loan payments (12 months)/`,
+  see history 2026-12-10): SBA $6,161.18 on the 12th (interest = balance × 7.45% × actual days ÷ 360); Jones $2,750.31 on the 15th;
+  investor-7 $11,130.98 on the 20th (installments 2-13); Miller $2,913.91 on the 15th from Jul 15 only. $20,042.47 a month Jan-Jun,
+  $22,956.38 Jul-Dec, $257,993.10 for 2027 (ties to the `loan_schedule` reserve draws). **Miller note deferred**: no
   payments Nov 15 2026 – Jun 15 2027, $3,645.80 interest capitalized, then 55 × $2,913.91 from Jul 15
   2027 (applied to production; amendment drafted; QBO needs a monthly interest accrual JE).
 - **Bank covenant**: Eastern Bank DSCR ≥ 1.25x, tested annually from FY2026, EBITDA ÷ all annual P&I.
@@ -374,6 +378,8 @@ rows, comps/discounts per person; scheduled vs. actual hours needs a new Toast A
   only or all 10 loans; (b) is "EBITA" a typo for EBITDA; (c) will the pre-opening reclasses count as
   non-recurring add-backs; (d) does EBITDA count a one-time gain on asset sale. **Accountant**: is
   depreciation being posted (it's $0)? If booked, the covenant's depreciation add-back must read actuals.
+- **Miller amendment unsigned (as of 2026-12-10)**: until signed, hold the three Miller import files (stub accrual, capitalization JE,
+  Jul-Dec payments); the QBO Miller accrual template must end after 5/31/27. Order and checks are in the folder's read-me.
 - **7020 Loan Interest, Dec 2026**: re-verify against real December actuals after Dec 20 (it depends on
   pre-loaded QBO transactions). Expect $5,826.48 for the 7 notes ($2,201.48 true-up + $3,625 installment interest)
   plus SBA and Miller. The Miller accrual template (next 12/31) keeps running; end it when its payments start Jul 2027.

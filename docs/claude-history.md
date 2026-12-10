@@ -7258,3 +7258,13 @@ Savage 5,287.50, Schaefer 10,575.00, Gilreath 5,137.50, Mis 5,037.50, Price 2,32
   paid with installment #1, on top of the fixed installment. Both are owed; no reduction.
 - The Private Loans Accrued Interest recurring template ended after 6 occurrences (last 11/30/2026), so nothing posts 12/31 for
   the 7 notes. The Miller Loan Accrued Interest template (2727) continues. Day count (30/360) is an assumption; the notes are silent.
+
+## 2027 loan payment schedule and import files, 2026-12-10
+
+Generated SaasAnt imports for all 2027 loan payments (folder above, with a READ ME FIRST text file). Investor-7 bills (84, installments
+2-13, standard amortization from each note's fixed payment); Jones expenses (balance 138,563.37 after 12/15/26, 3.82% monthly); SBA
+expenses from Eastern Bank Savings 3336 (balance 481,682.02 after 12/12/26; rate 7.45% actual/360 fitted from Sep-Dec 2026, which it
+reproduces to the cent; ends 2027 at 442,800.54); Miller Jul-Dec payments (146,805.64 after capitalizing 3,645.80, 3.82%), plus a 6/15/27
+stub accrual (455.69 = 3,645.80 less seven month-end accruals of 455.73) and the 6/15/27 capitalization JE (Dr 2352, Cr Miller note).
+Reserve draws: 20,042.47 a month Jan-Jun, 22,956.38 Jul-Dec, 257,993.10 for 2027 (273,513.36 before the Miller deferral, less 15,520.26).
+Miller files wait for the signed amendment; the Miller accrual template must stop after 5/31/27 or 2352 will be 455.73 too high.
