@@ -10,15 +10,21 @@
 // - Chef's Counter never operates Sundays (2026-11-14), so Sundays never count for it; its Tuesday closure
 //   from 2026-12-01 comes from closed_dows. Single nights an area was used for something else (a private
 //   no-revenue event) are listed in area_night_exclusions and skipped for that area only.
+// - Spend per guest by area (2026-12-11, Kit): Toast check revenue ÷ the area's guests over the same nights,
+//   pooled per week (a week under MIN_SPEND_COVERS guests has no point) and over the last/prior 4 weeks.
 import { areaOpenChecker, loadAreaNights, loadRegularNights, seasonalCapacity, type RegularNightArea } from '../../utils/regular-nights'
 
 const TREND_WEEKS = 12
-type Sum = { covers: number, nights: number }
+const MIN_SPEND_COVERS = 10
+type Sum = { covers: number, revenue: number, nights: number }
 type AreaTrend = {
   areaId: number, areaName: string, capacity: number | null,
   recent4WeekCoversPerNight: number | null,
   prior4WeekCoversPerNight: number | null,
-  points: { weekStart: string, nights: number, coversPerNight: number | null }[]
+  recent4WeekSpendPerGuest: number | null,
+  prior4WeekSpendPerGuest: number | null,
+  plannedSpendPerGuest: number,
+  points: { weekStart: string, nights: number, coversPerNight: number | null, spendPerGuest: number | null }[]
 }
 
 type WeekdayRow = { dow: number, nights: number, avgCovers: number | null, recent4Nights: number, recent4AvgCovers: number | null }
@@ -34,9 +40,10 @@ const weekStart = (d: string): string => addDays(d, -((weekday(d) + 6) % 7))
 export default defineEventHandler(() => {
   const db = useDb()
   const areas = db.prepare(`
-    SELECT id, name, capacity_nov_apr, capacity_may_oct, closed_dows, closed_from
+    SELECT id, name, capacity_nov_apr, capacity_may_oct, closed_dows, closed_from,
+      per_cover_revenue_food + per_cover_revenue_beverage AS plannedSpend
     FROM capacity_areas ORDER BY id
-  `).all() as RegularNightArea[]
+  `).all() as (RegularNightArea & { plannedSpend: number })[]
   const { date: asOfAreaDate } = db.prepare('SELECT MAX(date) AS date FROM daily_toast_area_metrics').get() as { date: string | null }
   if (!asOfAreaDate) return { asOfAreaDate, throughDate: null, excludedNights: [], areaTrends: [] as AreaTrend[], byWeekday: [] as WeekdayRow[] }
 
@@ -54,20 +61,27 @@ export default defineEventHandler(() => {
     const n = list.reduce((t, s) => t + (s?.nights ?? 0), 0)
     return n > 0 ? c / n : null
   }
+  const spendOf = (list: (Sum | undefined)[]): number | null => {
+    const c = list.reduce((t, s) => t + (s?.covers ?? 0), 0)
+    const r = list.reduce((t, s) => t + (s?.revenue ?? 0), 0)
+    return c >= MIN_SPEND_COVERS ? r / c : null
+  }
 
   const areaTrends: AreaTrend[] = areas.map((a) => {
     const sums = new Map<string, Sum>()
     for (const d of openDates) {
       if (!areaOpen(a, d)) continue
       const w = weekStart(d)
-      const s = sums.get(w) ?? { covers: 0, nights: 0 }
-      s.covers += areaNights.get(`${d}|${a.id}`)?.covers ?? 0
+      const s = sums.get(w) ?? { covers: 0, revenue: 0, nights: 0 }
+      const r = areaNights.get(`${d}|${a.id}`)
+      s.covers += r?.covers ?? 0
+      s.revenue += r?.revenue ?? 0
       s.nights += 1
       sums.set(w, s)
     }
     const points = weeks.map((w) => {
       const s = sums.get(w)
-      return { weekStart: w, nights: s?.nights ?? 0, coversPerNight: s && s.nights > 0 ? s.covers / s.nights : null }
+      return { weekStart: w, nights: s?.nights ?? 0, coversPerNight: s && s.nights > 0 ? s.covers / s.nights : null, spendPerGuest: spendOf([s]) }
     })
     // Pooled by nights (not an average of weekly averages).
     return {
@@ -77,6 +91,9 @@ export default defineEventHandler(() => {
       capacity: seasonalCapacity(a, asOfAreaDate),
       recent4WeekCoversPerNight: pool(weeks.slice(-4).map(w => sums.get(w))),
       prior4WeekCoversPerNight: pool(weeks.slice(-8, -4).map(w => sums.get(w))),
+      recent4WeekSpendPerGuest: spendOf(weeks.slice(-4).map(w => sums.get(w))),
+      prior4WeekSpendPerGuest: spendOf(weeks.slice(-8, -4).map(w => sums.get(w))),
+      plannedSpendPerGuest: a.plannedSpend,
       points
     }
   })

@@ -31,7 +31,7 @@ function setTab(t: Tab) {
 // ---------------------------------------------------------------------
 
 const { data: paceData, pending: pacePending, error: paceError, refresh: paceRefresh } = await useFetch('/api/capacity')
-const { data: trendData } = await useFetch<{ asOfAreaDate: string | null, throughDate: string | null, excludedNights: { date: string, kind: string, note: string | null }[], byWeekday?: { dow: number, nights: number, avgCovers: number | null, recent4Nights: number, recent4AvgCovers: number | null }[], areaTrends: { areaId: number, areaName: string, capacity: number | null, recent4WeekCoversPerNight: number | null, prior4WeekCoversPerNight: number | null, points: { weekStart: string, nights: number, coversPerNight: number | null }[] }[] }>('/api/capacity/area-trends')
+const { data: trendData } = await useFetch<{ asOfAreaDate: string | null, throughDate: string | null, excludedNights: { date: string, kind: string, note: string | null }[], byWeekday?: { dow: number, nights: number, avgCovers: number | null, recent4Nights: number, recent4AvgCovers: number | null }[], areaTrends: { areaId: number, areaName: string, capacity: number | null, recent4WeekCoversPerNight: number | null, prior4WeekCoversPerNight: number | null, recent4WeekSpendPerGuest: number | null, prior4WeekSpendPerGuest: number | null, plannedSpendPerGuest: number, points: { weekStart: string, nights: number, coversPerNight: number | null, spendPerGuest: number | null }[] }[] }>('/api/capacity/area-trends')
 
 // ---- weekly covers/night trend sparklines (drawn by SparklineTrendTable.vue, shared with FOH Hours) ----
 const trendWeeks = computed(() => trendData.value?.areaTrends?.[0]?.points.map(p => p.weekStart) ?? [])
@@ -66,6 +66,39 @@ const trendRows = computed<SparkRow[]>(() => {
       })),
       change,
       cells: [fmtCoversPerNight(latest), fmtCoversPerNight(t.recent4WeekCoversPerNight), String(t.capacity ?? 'Closed'), fmtPct(fill4)]
+    }
+  })
+})
+
+// Weekly spend per guest by area (2026-12-11, Kit): same weeks, nights and areas as the guests trend.
+const spendTrendRows = computed<SparkRow[]>(() => {
+  const trends = (trendData.value?.areaTrends ?? []).filter(t => t.capacity != null)
+  return trends.map((t) => {
+    const latest = [...t.points].reverse().find(p => p.spendPerGuest != null)?.spendPerGuest ?? null
+    const recent = t.recent4WeekSpendPerGuest
+    const prior = t.prior4WeekSpendPerGuest
+    let change: SparkRow['change'] = null
+    if (recent != null && prior != null && prior > 0) {
+      const delta = recent - prior
+      const pct = delta / prior
+      change = {
+        dir: Math.abs(pct) < 0.03 ? 'flat' : pct > 0 ? 'up' : 'down',
+        text: `${delta >= 0 ? '+' : '−'}$${Math.abs(delta).toFixed(0)} (${pct >= 0 ? '+' : '−'}${Math.abs(pct * 100).toFixed(0)}%)`
+      }
+    }
+    return {
+      key: `spend-${t.areaId}`,
+      label: areaLabel(t.areaName),
+      minSpan: 4,
+      points: t.points.map(p => ({
+        weekStart: p.weekStart,
+        value: p.spendPerGuest,
+        tip: p.spendPerGuest == null
+          ? `Week of ${fmtDate(p.weekStart)}: too few guests`
+          : `Week of ${fmtDate(p.weekStart)}: ${fmtMoney(p.spendPerGuest)} a guest · ${p.nights} night${p.nights === 1 ? '' : 's'}`
+      })),
+      change,
+      cells: [fmtMoneyRound(latest), fmtMoneyRound(recent), fmtMoneyRound(t.plannedSpendPerGuest)]
     }
   })
 })
@@ -725,7 +758,7 @@ async function save() {
     <template v-else>
       <PageHeader
         :page-name="tab === 'edit' ? 'Capacity' : 'Covers & Spend'"
-        :description="tab === 'edit' ? 'Seats, turns, expected covers and spend per guest for each area. These assumptions feed the Sales Plan.' : 'Are we filling seats at the rate we planned, and are guests spending what we planned per person?'"
+        :description="tab === 'edit' ? 'Seats, turns, expected covers and spend per guest for each area. These assumptions feed the Sales Plan.' : 'Are we filling seats at the rate we planned, and are guests spending what we planned per person? Everyday dine-in only: buyouts, events, off-site nights and holidays are left out.'"
         :as-of-label="paceData?.asOfDate ? fmtDate(paceData.asOfDate) : undefined"
         @synced="paceRefresh()"
       />
@@ -828,6 +861,19 @@ async function save() {
             :columns="['Latest Week', 'Last 4 Weeks', 'Capacity', '4-Wk Fill']"
             row-header="Area"
             caption="Weekly average covers per night by seating area over recent weeks, with the latest week, last four weeks, and fill percentage of nightly capacity"
+          />
+        </section>
+
+        <section v-if="spendTrendRows.length">
+          <div class="section-head">
+            <div class="section-label">Weekly Spend per Guest, By Area</div>
+            <div class="section-note">Same weeks and nights as above; Toast sales per guest in each area. Each line has its own scale.</div>
+          </div>
+          <SparklineTrendTable
+            :rows="spendTrendRows"
+            :columns="['Latest Week', 'Last 4 Weeks', 'Plan']"
+            row-header="Area"
+            caption="Weekly spend per guest by seating area over recent weeks, with the latest week, last four weeks, and the planned spend per guest"
           />
         </section>
 
