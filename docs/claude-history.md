@@ -7398,3 +7398,18 @@ Kit asked for the FOH trend charts in the compact format of Covers & Spend's "We
 Verified locally as the GM preview: four rows, grey change cells, hover tips with units; local data has only 5 complete weeks,
 so Change shows "—"; with the window shortened temporarily it matched hand calculations (Floor −$14 / −7%, turn +6m / +6%).
 Typecheck: 234 errors, none new.
+
+## 2026-12-11 — Budget Check and Budget share one month-end projection
+
+- Found: Budget Check straight-lined every category (actual ÷ day fraction), Budget projected per account. On Dec 11 (1 of 5
+  Friday paychecks posted) labor read $63.7K vs. $121.7K, opex $51.6K vs. $48.8K, and net income +$52.7K vs. +$44.8K (Budget
+  Check also dropped the $24.2K budgeted other income). Budget's rules are the tuned ones (2026-10-24, 2026-12-05).
+- Now: `app/utils/monthProjection.ts` holds the rules (`projectionRule`, `operatingFractionForMonth`, `laborPayrollFractionFor`,
+  `projectCurrentMonth` = leaves only, summed by category); `edit.vue`'s Total-tab Projected (`currentMonthLeafProjection`) calls
+  it, and `useCurrentMonthProjection` (composable) loads `/api/budget/actuals-by-account` + `/api/revenue-projection` for
+  Budget Check. Projection lines hide until the actuals load. The Budget page's selected-month tab still uses its own
+  `computedAccountProjected` (needs unsaved draft budgets) but imports the same `projectionRule` and fraction helpers.
+- Verified: typecheck 234 errors, none in the new/changed projection code; synthetic check of `projectCurrentMonth` (labor
+  22,609 ÷ 1/5 = 113,045; parents skipped; other income floored at budget). **Not checked in a browser**: the local Basic Auth
+  login could not be read in this session, so compare both pages on production data after deploy (Net Income and each
+  category's Projected should be identical on Budget Check and Budget's Total/month tab).

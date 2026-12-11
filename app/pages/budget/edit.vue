@@ -2,6 +2,7 @@
 import site from '~/config/site.json'
 import { CATEGORIES, CATEGORY_DIRECTION, CATEGORY_LABEL, MONTH_NAMES, type BudgetAccount, type Category, type MonthData, countPaydays, currentAsOfDay, currentAsOfMonth, daysInMonth, hybridYearExpectedToDate, hybridYearTotals, hybridYearTotalsPastActual, isMonthClosed, isMonthCurrent, monthCategoryBudget, monthsElapsedInYear, netIncome, paceStatus, tintRowClass, tintRowStyle, useActualsYear, useBudgetYear, useBudgetYearSelection, varianceTint } from '~/composables/useBudgetData'
 import { budgetFloor, coreRevenueShares, projectRevenueLeaf, type NightlyProjectionSummary } from '~/utils/revenueProjection'
+import { operatingFractionForMonth as operatingFractionFor, projectCurrentMonth, projectionRule } from '~/utils/monthProjection'
 
 useHead({ title: `${site.restaurantName} — Budget` })
 
@@ -439,18 +440,6 @@ function projectFromActual(actual: number, category?: Category): number {
 //                 income/expense: projected = the larger of actual-to-date and the
 //                 budget. A real overrun already posted still flags; an unposted bill
 //                 is assumed to land at budget, so it never shows a false underrun.
-const STEADY_OPEX_ACCOUNT_NUMBERS = new Set(['6200', '6210', '6220'])
-// ICHRA (monthly charges) plus one-time or event-driven payments that don't repeat each
-// payroll (catering profit share, bonus, PTO, catering waitstaff): scaling these by the
-// payroll fraction overstated them (a $5.3K profit share projected as $6.6K).
-const LUMP_LABOR_ACCOUNT_NUMBERS = new Set(['6065', '6066', '6004', '6006', '6063', '6031'])
-type ProjectionRule = 'steady' | 'payroll' | 'lump'
-function projectionRule(acc: BudgetAccount): ProjectionRule {
-  if (acc.category === 'cogs' || acc.category === 'revenue') return 'steady'
-  if (acc.category === 'labor') return acc.accountNumber && LUMP_LABOR_ACCOUNT_NUMBERS.has(acc.accountNumber) ? 'lump' : 'payroll'
-  if (acc.category === 'opex' && acc.accountNumber && STEADY_OPEX_ACCOUNT_NUMBERS.has(acc.accountNumber)) return 'steady'
-  return 'lump'
-}
 function computedAccountProjected(acc: BudgetAccount): number {
   const children = directChildren(acc.accountId)
   if (children.length > 0) return children.reduce((sum, c) => sum + computedAccountProjected(c), 0)
@@ -575,82 +564,24 @@ function varianceDeltaLabel(v?: Variance): string {
 // Approximates "hours" as equal-weighted operating days rather than actual
 // per-day hours, since this app has no real operating-hours data to weight
 // by — worth revisiting if that ever becomes available.
-function isOperatingDay(date: Date): boolean {
-  return date.getDay() !== 1 // Date#getDay(): 0=Sun...6=Sat, 1=Mon is the closed day
-}
-function countOperatingDays(start: Date, end: Date): number {
-  let count = 0
-  const d = new Date(start)
-  while (d <= end) {
-    if (isOperatingDay(d)) count++
-    d.setDate(d.getDate() + 1)
-  }
-  return count
-}
-// How far through the month the synced data reaches, for the non-payroll projection. Counts
-// operating days (Tue-Sun) only through the last day with synced data — today's sales aren't in
-// yet, so counting today understated revenue — and, when weekday weights are available, weights
-// each night by its normal share of a week's revenue (Thu-Sat carry far more than Tue-Wed).
-// Falls back to equal weights, and to today when nothing has synced.
 function operatingFractionForMonth(month: number, latestSynced: string | null, weights: Record<number, number> | null): number {
-  const monthStart = new Date(YEAR, month - 1, 1)
-  const monthEnd = new Date(YEAR, month, 0)
-  let through = new Date()
-  if (latestSynced) {
-    const [y, m, d] = latestSynced.split('-').map(Number) as [number, number, number]
-    through = new Date(y, m - 1, d)
-  }
-  const weightOf = (date: Date) => (isOperatingDay(date) ? (weights ? (weights[date.getDay()] ?? 0) : 1) : 0)
-  let total = 0
-  let elapsed = 0
-  for (const d = new Date(monthStart); d <= monthEnd; d.setDate(d.getDate() + 1)) {
-    const w = weightOf(d)
-    total += w
-    if (d <= through) elapsed += w
-  }
-  return total === 0 ? 0 : elapsed / total
+  return operatingFractionFor(YEAR, month, latestSynced, weights)
 }
 const monthExpectedFraction = computed(() => operatingFractionForMonth(editMonth.value, selectedMonthLatestSynced.value, selectedMonthWeekdayWeights.value))
 
-// Month-independent twin of laborPayrollFraction, for the current month's Total-tab projection.
-const currentMonthLaborFraction = computed<number | null>(() => {
-  const latest = currentMonthLaborLatestDate.value
-  if (!latest) return null
-  const monthStart = new Date(YEAR, asOfMonth - 1, 1)
-  const monthEnd = new Date(YEAR, asOfMonth, 0)
-  const total = countPaydays(monthStart, monthEnd)
-  if (total === 0) return null
-  const [ly, lm, ld] = latest.split('-').map(Number) as [number, number, number]
-  const posted = countPaydays(monthStart, new Date(ly, lm - 1, ld))
-  return posted < 1 ? null : posted / total
-})
-// Same per-account rules as computedAccountProjected (projectionRule), but for a leaf of the
-// current month regardless of which tab is open.
-const currentMonthRevenueShares = computed(() => {
-  const leaves = (monthlyData.value[asOfMonth - 1]?.accounts ?? []).filter(a => a.category === 'revenue' && !(monthlyData.value[asOfMonth - 1]?.accounts ?? []).some(c => c.parentAccountId === a.accountId))
-  return coreRevenueShares(leaves, id => currentMonthActuals.value[id] || 0, id => leaves.find(l => l.accountId === id)?.amount ?? 0)
-})
+// The current month's projection regardless of which tab is open (the Total tab's Projected
+// column). One shared implementation with Budget Check: app/utils/monthProjection.ts.
+const currentMonthProjection = computed(() => projectCurrentMonth(monthlyData.value[asOfMonth - 1]?.accounts ?? [], {
+  year: YEAR,
+  month: asOfMonth,
+  actualOf: id => currentMonthActuals.value[id] || 0,
+  latestSynced: currentMonthLatestSynced.value,
+  laborLatestDate: currentMonthLaborLatestDate.value,
+  weekdayWeights: currentMonthWeekdayWeights.value,
+  nightly: revenueNightly.value
+}))
 function currentMonthLeafProjection(acc: BudgetAccount): number {
-  const budget = acc.amount ?? 0
-  const actual = currentMonthActuals.value[acc.accountId] || 0
-  if (acc.category === 'revenue') {
-    return projectRevenueLeaf({
-      accountNumber: acc.accountNumber,
-      actual,
-      budget,
-      share: currentMonthRevenueShares.value.get(acc.accountId),
-      nightly: revenueNightly.value,
-      straightLine: a => {
-        const fraction = operatingFractionForMonth(asOfMonth, currentMonthLatestSynced.value, currentMonthWeekdayWeights.value)
-        return fraction > 0 ? a / fraction : a
-      }
-    })
-  }
-  if (projectionRule(acc) === 'lump') return budgetFloor(actual, budget)
-  const fraction = acc.category === 'labor' && currentMonthLaborFraction.value !== null
-    ? currentMonthLaborFraction.value
-    : operatingFractionForMonth(asOfMonth, currentMonthLatestSynced.value, currentMonthWeekdayWeights.value)
-  return fraction > 0 ? actual / fraction : actual
+  return currentMonthProjection.value.byAccount.get(acc.accountId) ?? (acc.amount ?? 0)
 }
 
 // ---- Row filter: hide $0 rows ---------------------------------------------

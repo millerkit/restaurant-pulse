@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
 import { payrollFractionThrough } from '#shared/utils/labor-model'
+import { useCurrentMonthProjection } from '~/composables/useCurrentMonthProjection'
 import { CATEGORY_DIRECTION, CATEGORY_LABEL, MONTH_NAMES, YEAR, type Category, categoryTotals, currentAsOfDay, currentAsOfMonth, daysInMonth, hybridYearExpectedToDate, hybridYearTotals, monthCategoryBudget, monthExpectedOpex, netIncome, paceStatus, useActualsYear, useBudgetYear } from '~/composables/useBudgetData'
 
 useHead({ title: `${site.restaurantName} — Budget Check` })
@@ -149,22 +150,13 @@ const actualNetIncome = computed(() => netIncome(periodActuals.value))
 const budgetNetIncome = computed(() => netIncome(periodBudget.value.totals as any))
 
 // ---- Month-end projection --------------------------------------------
-// Straight-line projection of the current in-progress month: actual-to-date
-// scaled up by how much of the month has elapsed. Month-only — the Year
-// view's "actual" already blends 6+ closed months with the in-progress one,
-// so a single straight-line scale-up wouldn't mean the same thing there.
-// This is the non-destructive alternative to the Edit Budget page's
-// "Update this month from actuals" button actually overwriting budget_targets
-// with a partial-month guess — see edit.vue.
-const monthDayFraction = computed(() => asOfDay / daysInMonth(YEAR, asOfMonth))
-const monthProjected = computed(() => {
-  const proj = {} as Record<'revenue' | 'cogs' | 'labor' | 'opex' | 'other_income' | 'other_expense', number>
-  for (const cat of ['revenue', 'cogs', 'labor', 'opex', 'other_income', 'other_expense'] as const) {
-    proj[cat] = monthActualsTotals.value[cat] / monthDayFraction.value
-  }
-  return proj
-})
-const projectedNetIncome = computed(() => netIncome(monthProjected.value))
+// The same projection the Budget page's Projected column uses (app/utils/monthProjection.ts):
+// per account, so labor follows Friday paychecks, rent-type bills land at budget, revenue uses
+// the night-by-night forecast. Month-only: the Year view blends closed months with this one.
+// null until the month's per-account actuals have loaded; the projection lines stay hidden.
+const { projection: monthProjection, reload: reloadProjection } = useCurrentMonthProjection(YEAR, asOfMonth, computed(() => monthlyData.value[asOfMonth - 1]))
+const monthProjected = computed(() => monthProjection.value?.totals ?? null)
+const projectedNetIncome = computed(() => monthProjected.value ? netIncome(monthProjected.value) : null)
 
 // How many of this year's already-elapsed months have no budget row for
 // this category — distinct from monthsBudgeted's complement, since a
@@ -196,6 +188,7 @@ const paceCards = computed(() => (['revenue', 'cogs', 'labor', 'opex'] as const)
   // paceStatus with a different expectedPct rather than the card's own.
   const projection = selectedPeriod.value === 'month'
     ? (() => {
+        if (!monthProjected.value) return null
         const projected = monthProjected.value[cat]
         const projectedPct = (projected / budget) * 100
         const projectedStatus = paceStatus(projectedPct, 100, CATEGORY_DIRECTION[cat])
@@ -391,7 +384,7 @@ function hasDetail(cat: Category) {
       page-name="Budget Check"
       :description="`Are we going to earn enough to hit budget? · ${YEAR}`"
       :as-of-label="asOfLabel"
-      @synced="loadYear(); loadActualsYear(); refreshDetail()"
+      @synced="loadYear(); loadActualsYear(); reloadProjection(); refreshDetail()"
     />
 
     <div v-if="loadError || actualsLoadError" class="drill-card">
@@ -423,7 +416,7 @@ function hasDetail(cat: Category) {
             <div v-if="periodOtherNet !== 0" class="caption">
               Includes {{ periodOtherNet >= 0 ? 'net' : 'a net cost of' }} ${{ Math.abs(Math.round(periodOtherNet)).toLocaleString() }} in other income/expense (grants, insurance proceeds, depreciation, etc.) — not broken out below
             </div>
-            <div v-if="selectedPeriod === 'month'" class="caption projection-line">
+            <div v-if="selectedPeriod === 'month' && projectedNetIncome !== null" class="caption projection-line">
               Projected month-end (at this pace): <strong>{{ projectedNetIncome >= 0 ? '+' : '' }}${{ Math.round(projectedNetIncome).toLocaleString() }}</strong>
               <span :class="['chip', projectedNetIncome >= budgetNetIncome ? 'good' : 'serious']">{{ projectedNetIncome >= budgetNetIncome ? '✓ on pace to hit budget' : '▲ projected to miss budget' }}</span>
             </div>
