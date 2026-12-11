@@ -1,20 +1,18 @@
-// Staff Hours report: average hours per week per employee over the trailing
-// 90 days, split at the 30 hr/week full-time (benefits-eligible) line. See
-// schema.sql's daily_toast_employee_hours for what the hours are.
+// Staff Hours report: average hours per week per employee, split at the 30
+// hr/week full-time (benefits-eligible) line. See schema.sql's
+// daily_toast_employee_hours for what the hours are.
 //
-// "Average" counts FULL Mon–Sun weeks only (Kit, 2026-11-19): hours in complete
-// weeks divided by the number of those weeks. The week someone started in is
-// dropped unless their first shift was Monday or Tuesday (closed Mondays, so
-// Tuesday is the first service day), the weeks before they started don't count
-// as zeros, and the current unfinished week is left out for everyone. A new hire
-// with no full week yet shows 0 and a "no full week yet" note.
+// Follows the plan wording (Kit, 2026-12-11): "eligible after completing 90 days of
+// employment, provided they average at least 30 hours per week during that period".
+// So the average is total hours ÷ (days ÷ 7) over a person's FIRST 90 days from their
+// first Toast shift (no partial weeks dropped), and stays fixed once those 90 days are
+// done. Someone still inside their 90 days is shown with their average so far (0 until
+// a week has passed). Someone whose start we never saw (first shift at the very start
+// of our data) falls back to the trailing 90 days. Before this, it was the trailing 90
+// days over full Mon–Sun weeks only (2026-11-19); see docs/claude-history.md.
 
 const WINDOW_DAYS = 90
 const FULL_TIME_THRESHOLD_HOURS = 30
-// A first shift this far past the window's start (or past where our data
-// starts) counts as a partial window. Two weeks absorbs ordinary gaps, like
-// a closed Monday or a week off, without flagging long-tenured staff.
-const PARTIAL_WINDOW_GRACE_DAYS = 14
 // Our data starting this many days after the window's start is a real gap
 // (backfill not run), not just closed days at the edge.
 const DATA_GAP_GRACE_DAYS = 6
@@ -35,18 +33,6 @@ type Eligibility = 'hours' | 'grandfathered' | 'salaried'
 function addDays(iso: string, n: number): string {
   const [y, m, d] = iso.split('-').map(Number) as [number, number, number]
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10)
-}
-function dow(iso: string): number {
-  return new Date(`${iso}T00:00:00Z`).getUTCDay() // 0 = Sunday
-}
-function mondayOnOrAfter(iso: string): string {
-  return addDays(iso, (8 - dow(iso)) % 7)
-}
-// First Monday of the person's first full week: first shift on Mon/Tue keeps
-// that week, a later first shift starts counting the following Monday.
-function firstFullWeekStart(firstShift: string): string {
-  const d = dow(firstShift)
-  return d === 1 || d === 2 ? addDays(firstShift, -(d - 1)) : mondayOnOrAfter(firstShift)
 }
 function daysBetween(fromIso: string, toIso: string): number {
   return Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86_400_000)
@@ -87,10 +73,6 @@ export default defineEventHandler(() => {
   const effectiveStart = dataGap ? range.minDate : windowStart
   const coverageDays = daysBetween(effectiveStart, windowEnd) + 1
   const recentStart = addDays(windowEnd, -(AUTO_CLOCKOUT_FLAG_DAYS - 1))
-  // Counted weeks run Mon–Sun inside the window: from its first Monday to the
-  // last Sunday on or before the last synced day.
-  const firstMonday = mondayOnOrAfter(effectiveStart)
-  const lastSunday = addDays(windowEnd, -dow(windowEnd))
 
   const rows = db.prepare(`
     SELECT h.employee_guid AS guid,
@@ -109,9 +91,10 @@ export default defineEventHandler(() => {
     GROUP BY h.employee_guid
   `).all(recentStart, recentStart, effectiveStart, windowEnd) as HoursRow[]
 
+  // All synced history: a person's first 90 days may be older than the trailing window.
   const dailyRows = db.prepare(
     'SELECT employee_guid AS guid, date, hours FROM daily_toast_employee_hours WHERE date BETWEEN ? AND ?'
-  ).all(effectiveStart, windowEnd) as { guid: string; date: string; hours: number }[]
+  ).all(range.minDate, windowEnd) as { guid: string; date: string; hours: number }[]
   const dailyByGuid = new Map<string, { date: string; hours: number }[]>()
   for (const d of dailyRows) {
     const list = dailyByGuid.get(d.guid)
@@ -146,16 +129,26 @@ export default defineEventHandler(() => {
       const eligibility: Eligibility = SALARIED_EMPLOYEES.has(key) ? 'salaried'
         : GRANDFATHERED_EMPLOYEES.has(key) ? 'grandfathered' : 'hours'
 
-      const countedFrom = [firstFullWeekStart(r.firstShift), firstMonday].sort().pop() as string
-      const fullWeeks = lastSunday >= countedFrom ? (daysBetween(countedFrom, lastSunday) + 1) / 7 : 0
-      const countedHours = (dailyByGuid.get(r.guid) ?? [])
-        .filter(d => d.date >= countedFrom && d.date <= lastSunday)
-        .reduce((sum, d) => sum + d.hours, 0)
-      const avgPerWeek = fullWeeks > 0 ? countedHours / fullWeeks : 0
-      const partialWindow = daysBetween(effectiveStart, r.firstShift) > PARTIAL_WINDOW_GRACE_DAYS
-
       const firstEver = firstEverByGuid.get(r.guid) ?? r.firstShift
       const startDate = firstEver > startObservedAfter ? firstEver : null
+
+      // The measured period: first 90 days (or so far) when we saw them start,
+      // else the trailing window.
+      let measuredFrom = effectiveStart
+      let measuredTo = windowEnd
+      let basis: 'first90' | 'sofar' | 'trailing' = 'trailing'
+      if (startDate) {
+        const end90 = addDays(startDate, WAITING_PERIOD_DAYS - 1)
+        measuredFrom = startDate
+        measuredTo = end90 < windowEnd ? end90 : windowEnd
+        basis = end90 <= windowEnd ? 'first90' : 'sofar'
+      }
+      const measuredDays = daysBetween(measuredFrom, measuredTo) + 1
+      const measuredHours = (dailyByGuid.get(r.guid) ?? [])
+        .filter(d => d.date >= measuredFrom && d.date <= measuredTo)
+        .reduce((sum, d) => sum + d.hours, 0)
+      // Under a week in, an average would just be one shift scaled up.
+      const avgPerWeek = measuredDays >= 7 ? measuredHours / (measuredDays / 7) : 0
 
       return {
         guid: r.guid,
@@ -169,9 +162,10 @@ export default defineEventHandler(() => {
         daysWorked: r.daysWorked,
         firstShift: r.firstShift as string | null,
         lastShift: r.lastShift as string | null,
-        partialWindow,
-        fullWeeks,
-        countedFrom: fullWeeks > 0 ? countedFrom : null,
+        basis,
+        measuredDays,
+        measuredFrom: basis === 'trailing' ? null : measuredFrom,
+        measuredTo: basis === 'trailing' ? null : measuredTo,
         recentAutoClockOutShifts: r.autoShifts,
         recentAutoClockOutHours: r.autoHours
       }
@@ -200,9 +194,10 @@ export default defineEventHandler(() => {
       daysWorked: 0,
       firstShift: null,
       lastShift: null,
-      partialWindow: false,
-      fullWeeks: 0,
-      countedFrom: null,
+      basis: 'trailing' as const,
+      measuredDays: 0,
+      measuredFrom: null,
+      measuredTo: null,
       recentAutoClockOutShifts: 0,
       recentAutoClockOutHours: 0
     })

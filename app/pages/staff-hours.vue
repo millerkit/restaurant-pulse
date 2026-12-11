@@ -15,9 +15,10 @@ type EmployeeRow = {
   daysWorked: number
   firstShift: string | null
   lastShift: string | null
-  partialWindow: boolean
-  fullWeeks: number
-  countedFrom: string | null
+  basis: 'first90' | 'sofar' | 'trailing'
+  measuredDays: number
+  measuredFrom: string | null
+  measuredTo: string | null
   recentAutoClockOutShifts: number
   recentAutoClockOutHours: number
 }
@@ -112,6 +113,13 @@ const notEnrolledNote = computed(() => {
   return `${rows.length} ${rows.length === 1 ? 'person' : 'people'} · ${declined} declined, ${canceled} canceled`
 })
 
+function basisHint(e: { basis: string, measuredDays: number, measuredFrom: string | null, measuredTo: string | null }) {
+  if (e.basis === 'first90') return `Average over first 90 days, ${formatDate(e.measuredFrom ?? '')} – ${formatDate(e.measuredTo ?? '', true)}`
+  return e.measuredDays >= 7
+    ? `${e.measuredDays} days in, average so far since ${formatDate(e.measuredFrom ?? '')}`
+    : `${e.measuredDays} day${e.measuredDays === 1 ? '' : 's'} in, no average yet`
+}
+
 function peopleLabel(n: number) {
   return `${n} ${n === 1 ? 'person' : 'people'}`
 }
@@ -158,7 +166,7 @@ const partTimeNote = computed(() => {
       <PageHeader
         page-name="Benefits Eligibility"
         :description="data.hasData
-          ? `Average hours per week per employee, ${formatDate(data.windowStart)} – ${formatDate(data.windowEnd, true)} (${data.coverageDays} days)`
+          ? `Average hours per week over each employee's first ${data.waitingPeriodDays} days · hours through ${formatDate(data.windowEnd, true)}`
           : `Average hours per week per employee over the last ${data.windowDays} days`"
         :as-of-label="data.hasData ? formatDate(data.windowEnd) : undefined"
         @synced="refresh()"
@@ -212,9 +220,7 @@ const partTimeNote = computed(() => {
                       {{ e.name }}
                       <span v-if="e.eligibility === 'grandfathered'" class="chip good tag">✓ Grandfathered</span>
                       <template v-if="e.eligibility === 'hours'">
-                        <span v-if="e.partialWindow" class="hint">
-                          First shift {{ formatDate(e.firstShift ?? '') }} — {{ e.fullWeeks > 0 ? `average of ${e.fullWeeks} full week${e.fullWeeks === 1 ? '' : 's'} since ${formatDate(e.countedFrom ?? '')}` : 'no full week yet' }}
-                        </span>
+                        <span v-if="e.basis !== 'trailing'" class="hint">{{ basisHint(e) }}</span>
                         <span v-if="e.recentAutoClockOutShifts" class="hint">
                           ⚠ {{ e.recentAutoClockOutShifts }} auto clock-out{{ e.recentAutoClockOutShifts === 1 ? '' : 's' }} in the last 7 days ({{ fmtTotal(e.recentAutoClockOutHours) }} hrs) — check Toast for a missed clock-out
                         </span>
@@ -304,7 +310,7 @@ const partTimeNote = computed(() => {
                 <tr v-for="e in data.upcoming" :key="e.guid">
                   <th scope="row">
                     {{ e.name }}
-                    <span class="hint">{{ e.fullWeeks }} full week{{ e.fullWeeks === 1 ? '' : 's' }} averaged · {{ e.daysUntilEligible }} day{{ e.daysUntilEligible === 1 ? '' : 's' }} to go</span>
+                    <span class="hint">{{ e.measuredDays }} days in · {{ e.daysUntilEligible }} day{{ e.daysUntilEligible === 1 ? '' : 's' }} to go</span>
                   </th>
                   <td class="amount">{{ fmtHours(e.avgPerWeek) }}</td>
                   <td>{{ formatDate(e.startDate ?? '', true) }}</td>
@@ -334,9 +340,7 @@ const partTimeNote = computed(() => {
                 <tr v-for="e in data.partTime" :key="e.guid">
                   <th scope="row">
                     {{ e.name }}
-                    <span v-if="e.partialWindow" class="hint">
-                      First shift {{ formatDate(e.firstShift ?? '') }} — {{ e.fullWeeks > 0 ? `average of ${e.fullWeeks} full week${e.fullWeeks === 1 ? '' : 's'} since ${formatDate(e.countedFrom ?? '')}` : 'no full week yet' }}
-                    </span>
+                    <span v-if="e.basis !== 'trailing'" class="hint">{{ basisHint(e) }}</span>
                     <span v-if="e.recentAutoClockOutShifts" class="hint">
                       ⚠ {{ e.recentAutoClockOutShifts }} auto clock-out{{ e.recentAutoClockOutShifts === 1 ? '' : 's' }} in the last 7 days ({{ fmtTotal(e.recentAutoClockOutHours) }} hrs) — check Toast for a missed clock-out
                     </span>
@@ -355,7 +359,7 @@ const partTimeNote = computed(() => {
 
         <div class="method-note">
           <strong>How this is calculated.</strong>
-          Hours are Toast time-entry hours (regular + overtime) summed over the {{ data.coverageDays }}-day window, counting full Monday–Sunday weeks only: the week someone started in is skipped unless their first shift was a Monday or Tuesday, the unfinished current week is left out, and weeks before someone started don't count as zeros. Full-time means averaging at least {{ data.threshold }} hours a week. Someone who qualifies on hours but is under {{ data.waitingPeriodDays }} days since their first Toast shift sits in Upcoming Eligibility with the date they qualify (start date + {{ data.waitingPeriodDays }} days); anyone whose start we didn't see in the synced data is assumed to be past the wait. Every job counts. Salaried staff are always eligible for health benefits and show "Salaried" instead of hours, since their Toast clock-ins don't reliably reflect hours worked; Katie Janik is grandfathered into full-time. Former employees are left out. Everyone eligible starts as Enrollment TBD (shown at the top, shaded green) until you mark them Enrolled, Declined or Canceled; Declined and Canceled move to "Not Enrolled". A mark on someone who isn't currently eligible is ignored. Anyone else who doesn't clock in won't appear. Auto clock-outs (a forgotten clock-out Toast closes automatically, which can inflate a shift) are only flagged when one happened in the last 7 days; older ones are assumed fixed in payroll. A recent hire's line shows how many full weeks their average covers. Employees are listed by their name in Toast.
+          Hours are Toast time-entry hours (regular + overtime). Following the plan wording, a person's average is their total hours over their first {{ data.waitingPeriodDays }} days from their first Toast shift, divided by those days in weeks; it stays fixed once the {{ data.waitingPeriodDays }} days are done. Someone still inside it shows their average so far, and no average in their first week. Anyone whose start we didn't see in the synced data is measured over the last {{ data.windowDays }} days instead. Full-time means averaging at least {{ data.threshold }} hours a week. Someone averaging full-time so far but under {{ data.waitingPeriodDays }} days since their first Toast shift sits in Upcoming Eligibility with the date they qualify (start date + {{ data.waitingPeriodDays }} days); anyone whose start we didn't see is assumed to be past the wait. Every job counts. Salaried staff are always eligible for health benefits and show "Salaried" instead of hours, since their Toast clock-ins don't reliably reflect hours worked; Katie Janik is grandfathered into full-time. Former employees are left out. Everyone eligible starts as Enrollment TBD (shown at the top, shaded green) until you mark them Enrolled, Declined or Canceled; Declined and Canceled move to "Not Enrolled". A mark on someone who isn't currently eligible is ignored. Anyone else who doesn't clock in won't appear. Auto clock-outs (a forgotten clock-out Toast closes automatically, which can inflate a shift) are only flagged when one happened in the last 7 days; older ones are assumed fixed in payroll. Employees are listed by their name in Toast.
           <template v-if="data.excludedLogins.length">
             Not listed, because {{ data.excludedLogins.length === 1 ? "it's a shared station login rather than a person" : "they're shared station logins rather than people" }}:
             {{ data.excludedLogins.map(l => `${l.name} (${fmtTotal(l.totalHours)} hrs)`).join(', ') }}.

@@ -408,6 +408,7 @@ rows, comps/discounts per person; scheduled vs. actual hours needs a new Toast A
   base rate would keep current rates unless made month-aware. Needs a migration, `schema.sql`, and two inputs
   on the Staffing Plan slot.
 - Toast's per-area revenue uses check totals, which can't exclude a private event at a table.
+- **Benefits Eligibility follows the plan wording (Kit, 2026-12-11)**: average = total hours ÷ (days ÷ 7) over a person's first 90 days from their first Toast shift (no partial weeks dropped), fixed once those 90 days pass; inside the 90 days it is the average so far (none in week 1); an unseen start falls back to the trailing 90 days (`server/api/staff-hours.get.ts`). Open: the plan doesn't say whether someone below 30 at day 90 is ever re-tested. See history 2026-12-11.
 
 ## Breakeven (Planning › Breakeven, `/breakeven`, owner-only)
 

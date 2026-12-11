@@ -7457,3 +7457,14 @@ the FOH page heading and browser title are "Front of House Hours & Productivity"
 Kit's call: short labels and notes keep "FOH" (e.g. "Staffing: guests per FOH hour"); URLs and code names unchanged.
 Measured at 375px: the owner's Team row (Kitchen · Front of House · Benefits Eligibility) needs 341px of 335 vs. 357px before,
 so it's narrower than the old names. People & Access's role description uses the new tab names.
+
+## 2026-12-11: Benefits Eligibility follows the plan wording
+
+Plan text: "eligible ... after completing 90 days of employment, provided they average at least 30 hours per week during that period."
+Kit asked whether Jeremy Delgado qualified; production showed the report said 30.2 (trailing 90 days, full Mon-Sun weeks only, his
+Thu Sep 10 start week dropped) but his first 90 days (Sep 10 - Dec 8) were 382.14 hrs / 12.86 weeks = 29.7. Changed `staff-hours.get.ts`:
+average = hours in the first 90 days from first Toast shift ÷ (days ÷ 7); fixed once 90 days are done (a person under 30 then stays
+part-time; the plan is silent on re-testing, so confirm); inside the 90 days = average so far, 0 under 7 days; start not observed (first shift
+within 6 days of our data's start) = trailing 90 days, same formula. Upcoming Eligibility and eligibleOn (start + 90) unchanged.
+API fields `fullWeeks`/`countedFrom`/`partialWindow` replaced by `basis` (first90/sofar/trailing), `measuredDays/From/To`; page hints and
+footnote updated. Verified against local data (through Nov 5) only; production not redeployed in this change.
