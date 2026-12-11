@@ -96,6 +96,31 @@ const PRE_OPENING_NONCASH_ADJUSTMENTS: { accountNumber: string, label: string, f
   }
 ]
 
+// A reserve-funded payment can leave the account a few days BEFORE its due date
+// (the SBA payment is wired to Eastern Bank ahead of the 12th: Nov 9 for 11/12,
+// Dec 7 for 12/12). The register import already counts that withdrawal in the
+// balance, so a projection that also subtracts the schedule row on its due date
+// takes the money out twice (Summary showed the Dec 20 reserve $1.1K short when
+// it was really ~$5K ahead, 2026-12-10). Returns the rows still to leave the
+// account: each one matched by a same-amount withdrawal in `transfersToDate`
+// (the register, as of the projection date) within PREPAID_WINDOW_DAYS before
+// its due date is dropped. A transfer settles one row only.
+const PREPAID_WINDOW_DAYS = 10
+function rowsNotYetWithdrawn(rows: LoanRow[], transfersToDate: ReserveTransferRow[]): LoanRow[] {
+  const withdrawals = transfersToDate.filter(t => t.amount < 0).map(t => ({ ...t, used: false }))
+  const dayMs = 86_400_000
+  return rows.filter((r) => {
+    const due = Date.parse(`${r.payment_date}T00:00:00Z`)
+    const hit = withdrawals.find((t) => {
+      if (t.used || Math.abs(-t.amount - r.total_payment) > 0.01) return false
+      const age = (due - Date.parse(`${t.transfer_date}T00:00:00Z`)) / dayMs
+      return age >= 0 && age <= PREPAID_WINDOW_DAYS
+    })
+    if (hit) hit.used = true
+    return !hit
+  })
+}
+
 // Next Monday on/after asOfIso (asOfIso itself if it's already a Monday) —
 // used to project a completion date from the current pace, since real
 // transfers land on Mondays (see CLAUDE.md's reserve_transfers note).
@@ -292,6 +317,8 @@ export function cashflowForYear(year: number) {
   // naturally rather than needing special-casing here.
   function reserveProgress(asOfIso: string) {
     const toDate = allTransfers.filter(t => t.transfer_date <= asOfIso)
+    // Draws still to leave the account (not already in the register balance, see rowsNotYetWithdrawn).
+    const reserveDraws = rowsNotYetWithdrawn(reserveFundedRows, toDate)
     const saved = toDate.reduce((s, t) => s + t.amount, 0)
     const remaining = Math.max(0, reserveTarget - saved)
 
@@ -332,7 +359,7 @@ export function cashflowForYear(year: number) {
       // Jones/Miller payment date and silently ignored that day's own
       // $7,776.92 draw, since `saved` (from reserve_transfers) only ever
       // reflects deposits and has no way to already account for it.
-      const withdrawals = reserveFundedRows
+      const withdrawals = reserveDraws
         .filter(r => r.payment_date >= asOfIso && r.payment_date < catchUpDate)
         .map(r => ({ date: r.payment_date, amount: -r.total_payment }))
       const events = [...deposits, ...withdrawals].sort((a, b) => a.date.localeCompare(b.date))
@@ -373,7 +400,7 @@ export function cashflowForYear(year: number) {
       const sustainYear = Number(catchUpDate.slice(0, 4)) + 1
       const sustainStart = `${sustainYear}-01-01`
       const sustainEnd = `${sustainYear}-12-31`
-      const sustainRows = reserveFundedRows.filter(r => r.payment_date >= sustainStart && r.payment_date <= sustainEnd)
+      const sustainRows = reserveDraws.filter(r => r.payment_date >= sustainStart && r.payment_date <= sustainEnd)
       const totalDraws = sustainRows.reduce((s, r) => s + r.total_payment, 0)
       const mondayCount = mondaysThrough(sustainStart, sustainEnd).length
       const breakEvenWeeklyRate = mondayCount > 0 ? totalDraws / mondayCount : 0
@@ -396,7 +423,7 @@ export function cashflowForYear(year: number) {
         // time (unlike projectedBalanceAtCatchUp above, which deliberately
         // stops just short of it) — the real balance actually carried
         // into sustainYear.
-        const yearSim = simulateReserveBalance(saved, asOfIso, yearEnd, currentWeeklyAmount, reserveFundedRows)
+        const yearSim = simulateReserveBalance(saved, asOfIso, yearEnd, currentWeeklyAmount, reserveDraws)
         projectedYearEndBalance = yearSim.endBalance
         // The year-end balance alone can look fine while the account dips
         // negative in between (e.g. right after the Dec 20 payment, before
@@ -412,7 +439,7 @@ export function cashflowForYear(year: number) {
       // Independent of the declared plan: the least this year still needs,
       // given the real balance — also backs the Year-End Projection's
       // "cash still needed" card, which must fall as extra is transferred.
-      suggestedRemainderOfYearRate = minWeeklyRateToReachTarget(saved, asOfIso, yearEnd, bufferNeededForRecommendedRate, reserveFundedRows)
+      suggestedRemainderOfYearRate = minWeeklyRateToReachTarget(saved, asOfIso, yearEnd, bufferNeededForRecommendedRate, reserveDraws)
       const surplusVsNeeded = projectedYearEndBalance !== null ? projectedYearEndBalance - bufferNeededForRecommendedRate : null
       const operatingCashFreedPerWeek = currentWeeklyAmount !== null && suggestedRemainderOfYearRate !== null
         ? currentWeeklyAmount - suggestedRemainderOfYearRate
@@ -423,7 +450,7 @@ export function cashflowForYear(year: number) {
       // buffer into January. Computed from totals, not rate x weeks: the flat
       // weekly rate that clears Dec 20 only has the weeks before it to work
       // with, so multiplying it by every remaining Monday overstated the need.
-      const yearEndDraws = reserveFundedRows
+      const yearEndDraws = reserveDraws
         .filter(r => r.payment_date >= asOfIso && r.payment_date <= yearEnd)
         .sort((a, b) => a.payment_date.localeCompare(b.payment_date))
       let cumulativeDraws = 0
