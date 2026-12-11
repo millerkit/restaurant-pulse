@@ -68,3 +68,39 @@ export function generalLedgerToDailyActivity(report) {
     .map(d => ({ ...d, credits: Math.round(d.credits * 100) / 100, debits: Math.round(d.debits * 100) / 100 }))
     .sort((a, b) => a.date.localeCompare(b.date))
 }
+
+// Comped gift cards (added 2026-12-11). Toast's nightly JE credits 2440 for the full face value of every card
+// issued, including cards given away free (press, media), and offsets the free part with a debit to 4910
+// Discounts & Comps. The cushion counts only cards that brought in cash, so the sync also reads 4910 and
+// totals, per day, the debits whose memo says comped gift cards (MarginEdge mapping "GC: Comped", memo
+// "Comped gift cards (press/media)"). A memo must mention both "comp" and "gift".
+export const COMPED_GIFT_CARD_MEMO = /(?=.*comp)(?=.*gift)/i
+
+export function generalLedgerCompedGiftCards(report, memoPattern = COMPED_GIFT_CARD_MEMO) {
+  const keys = colKeys(report)
+  const idx = (k) => keys.indexOf(k)
+  const dateIdx = idx('tx_date')
+  const memoIdx = idx('memo')
+  const debitIdx = idx('debt_amt')
+  const creditIdx = idx('credt_amt')
+  const amountIdx = ['subt_nat_amount', 'nat_amount', 'amount'].map(idx).find(i => i >= 0) ?? -1
+  if (dateIdx < 0 || memoIdx < 0) throw new Error(`GeneralLedger report has no tx_date/memo column (columns: ${keys.join(', ')})`)
+  if (debitIdx < 0 && amountIdx < 0) throw new Error(`GeneralLedger report has no debit or amount column (columns: ${keys.join(', ')})`)
+
+  const byDate = new Map()
+  for (const cols of collectDataRows(report?.Rows?.Row, [])) {
+    const date = cols[dateIdx]?.value
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? '')) continue
+    if (!memoPattern.test(cols[memoIdx]?.value ?? '')) continue
+    // 4910 is a contra-income account: a debit is a discount. Prefer the debit column; else the signed amount
+    // (positive = debit for an income-type account in QBO's natural sign is not guaranteed, so use it only as a fallback).
+    let debit
+    if (debitIdx >= 0) debit = num(cols[debitIdx]?.value) - (creditIdx >= 0 ? num(cols[creditIdx]?.value) : 0)
+    else debit = num(cols[amountIdx]?.value)
+    if (debit === 0) continue
+    byDate.set(date, (byDate.get(date) ?? 0) + debit)
+  }
+  return [...byDate.entries()]
+    .map(([date, comped]) => ({ date, comped: Math.round(comped * 100) / 100 }))
+    .sort((a, b) => a.date.localeCompare(b.date))
+}

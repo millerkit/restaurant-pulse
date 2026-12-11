@@ -292,18 +292,20 @@ export function cashflowForYear(year: number) {
   const plan = db.prepare('SELECT weekly_amount FROM reserve_plan WHERE id = 1').get() as { weekly_amount: number } | undefined
   // Gift cards sold/redeemed on QBO 2440 since the tracking start (nightly sync). The sync keeps two years
   // of history (for the December estimate); the cushion only sums from GIFT_CARD_TRACKING_START.
-  let giftCards: { startDate: string, throughDate: string, syncedAt: string, sold: number, redeemed: number, net: number } | null = null
+  let giftCards: { startDate: string, throughDate: string, syncedAt: string, sold: number, comped: number, redeemed: number, net: number } | null = null
   let giftCardDecemberEstimate: DecemberGiftCardEstimate | null = null
   try {
     const gs = db.prepare('SELECT start_date, through_date, synced_at FROM gift_card_sync WHERE id = 1').get() as { start_date: string, through_date: string, synced_at: string } | undefined
     if (gs) {
-      const t = db.prepare('SELECT COALESCE(SUM(sold), 0) AS sold, COALESCE(SUM(redeemed), 0) AS redeemed FROM gift_card_activity WHERE date >= ? AND date <= ?')
-        .get(GIFT_CARD_TRACKING_START, gs.through_date) as { sold: number, redeemed: number }
+      // Sold counts only cards that brought in cash: comped cards (given away free, memo on the 4910 line) are
+      // left out (2026-12-11, migration 0033).
+      const t = db.prepare('SELECT COALESCE(SUM(sold - comped), 0) AS sold, COALESCE(SUM(comped), 0) AS comped, COALESCE(SUM(redeemed), 0) AS redeemed FROM gift_card_activity WHERE date >= ? AND date <= ?')
+        .get(GIFT_CARD_TRACKING_START, gs.through_date) as { sold: number, comped: number, redeemed: number }
       const r2 = (n: number) => Math.round(n * 100) / 100
-      giftCards = { startDate: GIFT_CARD_TRACKING_START, throughDate: gs.through_date, syncedAt: gs.synced_at, sold: r2(t.sold), redeemed: r2(t.redeemed), net: r2(t.sold - t.redeemed) }
+      giftCards = { startDate: GIFT_CARD_TRACKING_START, throughDate: gs.through_date, syncedAt: gs.synced_at, sold: r2(t.sold), comped: r2(t.comped), redeemed: r2(t.redeemed), net: r2(t.sold - t.redeemed) }
       // Only for the year this page projects, and only once history has synced (null until then).
       if (gs.through_date.startsWith(`${year}-`)) {
-        const days = db.prepare('SELECT date, sold, redeemed FROM gift_card_activity WHERE date >= ? AND date <= ?')
+        const days = db.prepare('SELECT date, sold - comped AS sold, redeemed FROM gift_card_activity WHERE date >= ? AND date <= ?')
           .all(`${year - 2}-01-01`, gs.through_date) as GiftCardDay[]
         giftCardDecemberEstimate = estimateDecemberGiftCards(days, gs.through_date)
       }

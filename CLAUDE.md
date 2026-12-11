@@ -69,7 +69,7 @@ Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends
   cards sold, debits it for cards redeemed). Since 2026-11-15 the nightly sync re-pulls 2440's GeneralLedger from
   `GIFT_CARD_TRACKING_START` (2026-11-01) every run into `gift_card_activity` (`server/utils/qbo-gift-card-sync.ts`,
   non-fatal). Cash & Loans shows sold, redeemed and **net** (sold − redeemed: redemptions are revenue with no new cash)
-  as a pure cushion: each outlook card adds a "With gift card cash" line under cash left after loans, plus weeks of loan
+  as a pure cushion (**comped cards left out**, 2026-12-11: Toast credits 2440 for free press/media cards too, offset by a 4910 debit whose memo says "Comped gift cards"; the sync totals those by memo into `gift_card_activity.comped` and the cushion uses sold − comped; the MarginEdge "GC: Comped" memo is "Comped gift cards (friends/press/media)" and must keep the words "comped" and "gift"): each outlook card adds a "With gift card cash" line under cash left after loans, plus weeks of loan
   payments; never in Net Income, breakeven, Free Cash Flow or the covenant. The manual `gift_card_plan` input is retired.
   **December estimate** (2026-12-01, `server/utils/gift-card-estimate.ts`, shown Nov 1 – Dec 30): last December's sales × growth
   (cards sold Sep 1 → last synced day vs. the same days last year, clamped 0.5–3×), less redemptions at that window's daily

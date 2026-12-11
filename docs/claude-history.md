@@ -7369,3 +7369,11 @@ leaderboard whatever the note says. Changes:
 Suggested but not done (Kit or the GM to decide): dropping non-cash tips % and voids; asking the GM what the page is for.
 Verified locally as the GM preview (week of Oct 26: Floor 5 people + total, Bar = Service Bar, Chef's Counter unchanged; trend
 chart 1 has no trend line, 2 and 3 do; download has the note and both tables). Typecheck: 234 errors, none in the changed files.
+
+## 2026-12-11 — Comped gift cards left out of the Cash & Loans cushion
+
+- **Why**: the 12/10 Toast JE credited 2440 for $1,800 of gift cards, but $1,100 were comped (Press & Media discount), so only $700 was cash. The cushion summed all 2440 credits as "sold", overstating cash by $1,100 until those cards are redeemed. (QBO accounting itself is fine: the comp is expensed through 4910 at issuance and revenue lands at redemption.)
+- **How**: migration 0033 adds `gift_card_activity.comped`. `syncGiftCardActivity` also pulls the 4910 GeneralLedger (same window) and `generalLedgerCompedGiftCards` (`qbo-gl-parse.mjs`) totals debits per day whose memo matches /comp.*gift/ (the MarginEdge "GC: Comped" row memo is now "Comped gift cards (friends/press/media)"). Non-fatal: if 4910 can't be read, stored comped values are kept. `cashflow.get.ts` uses `sold − comped` for the cushion and the December estimate's history; Cash & Loans notes "Left out: $X of comped cards".
+- **Needs by hand**: JEs posted before the memo change have a blank memo on the 4910 comp line, so edit the memo on 12/10's JE (MJ2542ME, line 4910 $1,100) and any earlier comps to "Comped gift cards (friends/press/media)"; the next nightly sync picks them up.
+- **Known limit**: redeeming a comped card debits 2440 and lowers the cushion though no cash was held for it (conservative).
+- Related QBO cleanup this week (no app code): prepaid retail pickups were debiting 2410 (MarginEdge "Deposit Sales Collected" → 2410); mapping now sends "Deposit Sales Collected" and "Gross Sales Deferred" to 2450 so they net on buyout nights, and buyout redemption stays on 2410 via "Tender Total: Deposit Redemption". New QBO account 1280 Cash Clearing & In Transit (parent for a "Toast Unpaid Checks" subaccount).

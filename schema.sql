@@ -635,7 +635,11 @@ CREATE TABLE gift_card_activity (
   date      TEXT PRIMARY KEY,
   sold      REAL NOT NULL DEFAULT 0,
   redeemed  REAL NOT NULL DEFAULT 0,
-  lines     INTEGER NOT NULL DEFAULT 0
+  lines     INTEGER NOT NULL DEFAULT 0,
+  -- Face value of cards given away free that day (migration 0033): sold includes it (Toast credits 2440 for the
+  -- full value), but no cash came in, so the cushion uses sold - comped. Read from 4910 lines whose memo says
+  -- "comped gift cards".
+  comped    REAL NOT NULL DEFAULT 0
 );
 
 -- Single row (id is always 1): the window and time of the last gift card sync.
