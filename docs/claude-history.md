@@ -7441,3 +7441,19 @@ Typecheck: 234 errors, none new.
 ## 2026-12-11 — Five undated buyout/event nights dated in production
 
 - Dated in production the same day with Kit's approval (backup taken, then deleted): Sep 30, Oct 11, Oct 16 as buyouts (expected_revenue = that night's QBO dine-in, 4000–4028: $10,000, $12,000, $12,372; Oct 16 booked_on 2026-08-13 from the invoice) and Oct 20, Oct 21 as on-site events (event_revenue = QBO 41xx: $13,583.99, $13,574; ticket_price $125). Afterwards no regular night since opening falls outside 0.6–1.4× the median Dining Room spend; October = 23 regular nights, 89.6 guests a night, Dining Room $95.19 a guest. Written directly to `special_nights`, so the forecast refresh (covers index) runs at the next sync.
+
+## 2026-12-11 — FOH Hours: voids trend line
+
+Kit asked for a voids trend beside the other FOH team trends. `FohTrendPoint.voids` = the productivity table total's voided
+items (voided selections on non-voided checks, Chef's Counter orders out, normal-service nights only). The page shows it as
+**voided items per 100 orders** rather than a raw count, so a busier week doesn't look like more voids; Last 4 weeks pools
+sum ÷ sum like the other lines; the hover tip gives the count and orders. Plain ink change like the rest (no good/bad colour).
+Checked locally: Oct 26 week 34 voids on 173 orders = 19.7 per 100; last 4 weeks 57 ÷ 676 = 8.4.
+
+## 2026-12-11 — Team tabs renamed: Kitchen, Front of House
+
+Kit dislikes acronyms on screen. Team tabs are now "Kitchen" (was Kitchen Hours) and "Front of House" (was FOH Hours);
+the FOH page heading and browser title are "Front of House Hours & Productivity", the kitchen page's title "Kitchen Hours & Cost".
+Kit's call: short labels and notes keep "FOH" (e.g. "Staffing: guests per FOH hour"); URLs and code names unchanged.
+Measured at 375px: the owner's Team row (Kitchen · Front of House · Benefits Eligibility) needs 341px of 335 vs. 357px before,
+so it's narrower than the old names. People & Access's role description uses the new tab names.

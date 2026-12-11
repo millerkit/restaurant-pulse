@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
 
-useHead({ title: `${site.restaurantName} — Kitchen Hours` })
+useHead({ title: `${site.restaurantName} — Kitchen Hours & Cost` })
 
 type Revenue = { restaurant: number, events: number, catering: number, retail: number, total: number }
 type Week = {

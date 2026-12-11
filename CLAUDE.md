@@ -22,7 +22,7 @@ COGS = "Food & drink cost"; Opex = "operating expenses"; benchmark = "target"; F
 after loans"; Debt Service = "loan payments"; DSCR = "loan coverage ratio"; EBITDA = "operating profit
 before interest & depreciation". Net Income and Prime cost are unchanged. Old page names: Weekly
 Performance → This Week → Nights → merged into Summary (2026-12-08; `/this-week` and `/kitchen-week` redirect to `/`), Revenue/Margin Calendar → Daily Results, Budget Pace → Budget Check, Edit Budget →
-Budget, Revenue → Sales Plan, Labor → Staffing Plan, Kitchen Labor → Kitchen Hours & Cost, Staff Hours →
+Budget, Revenue → Sales Plan, Labor → Staffing Plan, Kitchen Labor → Kitchen Hours & Cost (tab "Kitchen" since 2026-12-11), FOH Hours → tab "Front of House" (heading "Front of House Hours & Productivity"; labels and notes keep "FOH", Kit 2026-12-11), Staff Hours →
 Benefits Eligibility, Cash Flow → Cash & Loans, Historical → Seasonal Trends, Revenue Modeling → What-If.
 
 ## The business (facts the code depends on)
@@ -345,7 +345,7 @@ This week is judged against the same nights' goals (sales) and each weekday's ex
 good: guest-count/spend/quiet-night concerns (`salesSide` facts) become a plain count or are dropped. Short of goal, the
 headline explains why ("…, with guest counts 14% behind expected and lower spend per guest").
 
-## FOH Hours (Team › FOH Hours, `/foh-hours`) — built 2026-11-17
+## FOH Hours (Team › Front of House, `/foh-hours`) — built 2026-11-17
 
 For the GM and the Floor Manager (new `floor` role, migration 0024, = the Sous Chef's view with FOH Hours instead of
 Kitchen Hours). `server/utils/foh-hours-report.ts` (+ `server/api/foh-hours.get.ts`, `foh-hours/report.get.ts` download,
@@ -361,7 +361,7 @@ Kitchen Hours). `server/utils/foh-hours-report.ts` (+ `server/api/foh-hours.get.
   in plain ink (no good/bad colour), and the trends and the tables each carry a one-line note (`shared/utils/foh-notes.ts`, also in the download).
   Not done (Kit's/GM's call): dropping tips % and voids.
 - **Team trends** (top of Productivity, above the week picker; `GET /api/foh-hours/trends`, `SparklineTrendTable.vue`, the same compact table as Covers &
-  Spend's weekly guests by area): staffing guests per FOH hour, Floor and Bar sales per hour (the tables' totals) and average turn, one point per complete
+  Spend's weekly guests by area): staffing guests per FOH hour, Floor and Bar sales per hour (the tables' totals), average turn and voided items per 100 orders (team total, so a busy week doesn't read as more voids; 2026-12-11), one point per complete
   Mon-Sun week (latest 12), normal nights only; a week with under 3 normal nights is a gap (`MIN_NIGHTS_FOR_TREND_POINT`). Change = last 4 weeks vs. the
   prior 4, pooled (sum ÷ sum; turn weighted by orders); shows "—" until there are 8 weeks.
 - **Server productivity** (sortable, default by name; Floor and Bar tables, each with its own total: Bar = the shared bar login and anyone with at least half
