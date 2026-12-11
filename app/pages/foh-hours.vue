@@ -14,7 +14,7 @@ import type { FohHoursReport, FohProductivityRow, FohTrendPoint } from '../../se
 import type { SparkRow } from '~/components/SparklineTrendTable.vue'
 import { FOH_PRODUCTIVITY_NOTE, FOH_TRENDS_NOTE } from '#shared/utils/foh-notes'
 
-useHead({ title: `${site.restaurantName} — FOH Hours & Productivity` })
+useHead({ title: `${site.restaurantName} — Front of House Hours & Productivity` })
 
 // Two views, kept in the URL (?show=): Hours (default) and Productivity. The old ?show=trends falls back to Hours.
 const tabs = [{ key: 'hours', label: 'Hours' }, { key: 'productivity', label: 'Productivity' }] as const
@@ -58,7 +58,12 @@ const measures: Measure[] = [
     tip: (p, v) => `${fmtMoney(v)} an hour (${fmtMoney(p.bar?.netSales ?? null)} ÷ ${p.bar?.hours?.toFixed(1) ?? '–'} hrs)` },
   { key: 'turn', label: 'Average turn', minSpan: 1, fmt: v => fmtTurn(v),
     value: p => p.turnMinutes, num: p => (p.turnMinutes !== null && p.orders ? p.turnMinutes * p.orders : null), den: turnWeight,
-    tip: (p, v) => `${fmtTurn(v)} average turn (${fmtInt(p.orders)} orders)` }
+    tip: (p, v) => `${fmtTurn(v)} average turn (${fmtInt(p.orders)} orders)` },
+  // Per 100 orders, so a busier week doesn't read as more voids.
+  { key: 'voids', label: 'Voided items per 100 orders', minSpan: 0.5, fmt: v => v.toFixed(1),
+    value: p => (p.voids !== null && p.orders ? (p.voids / p.orders) * 100 : null),
+    num: p => (p.voids !== null && p.orders ? p.voids * 100 : null), den: p => (p.voids !== null ? p.orders : null),
+    tip: (p, v) => `${v.toFixed(1)} per 100 orders (${fmtInt(p.voids)} voided items on ${fmtInt(p.orders)} orders)` }
 ]
 const trendRows = computed<SparkRow[]>(() => {
   const pts = trendPoints.value
@@ -73,7 +78,7 @@ const trendRows = computed<SparkRow[]>(() => {
       const delta = r4 - p4
       const pct = delta / p4
       // Guests per hour moves in hundredths (1.88 → 1.83), so its change gets two decimals.
-      const abs = m.key === 'turn' ? `${Math.round(Math.abs(delta))}m` : m.key === 'gph' ? Math.abs(delta).toFixed(2) : m.fmt(Math.abs(delta))
+      const abs = m.key === 'turn' ? `${Math.round(Math.abs(delta))}m` : m.key === 'gph' ? Math.abs(delta).toFixed(2) : m.key === 'voids' ? Math.abs(delta).toFixed(1) : m.fmt(Math.abs(delta))
       change = { dir: Math.abs(pct) < 0.03 ? 'flat' : pct > 0 ? 'up' : 'down', text: `${delta >= 0 ? '+' : '−'}${abs} (${pct >= 0 ? '+' : '−'}${Math.abs(pct * 100).toFixed(0)}%)` }
     }
     const latest = [...pts].reverse().map(m.value).find(v => v !== null) ?? null
@@ -172,7 +177,7 @@ const downloadHref = computed(() => `/api/foh-hours/report${data.value ? `?week=
 <template>
   <div>
     <PageHeader
-      page-name="FOH Hours & Productivity"
+      page-name="Front of House Hours & Productivity"
       description="Hours, sales per server and weekly trends for the front of house"
       :as-of-label="data?.asOf ? fmtDate(data.asOf) : undefined"
       @synced="refresh()"
@@ -202,7 +207,7 @@ const downloadHref = computed(() => `/api/foh-hours/report${data.value ? `?week=
         :rows="trendRows"
         :columns="['Latest week', 'Last 4 weeks']"
         row-header="Team"
-        caption="Weekly team trends: guests per FOH hour, floor and bar sales per hour, and average turn, with the latest week and the last four weeks"
+        caption="Weekly team trends: guests per FOH hour, floor and bar sales per hour, average turn and voided items per 100 orders, with the latest week and the last four weeks"
         neutral-change
       />
     </section>

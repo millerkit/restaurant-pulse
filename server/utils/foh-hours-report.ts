@@ -125,6 +125,7 @@ export interface FohTrendPoint {
   salesPerHour: number | null
   orders: number | null         // team orders, to weight turn times when pooling weeks
   turnMinutes: number | null
+  voids: number | null          // team voided items (same table total), shown per 100 orders
   // The Floor and Bar tables' totals (Bar = the shared bar login and bartenders; see buildProductivity).
   floor: { netSales: number, hours: number | null, salesPerHour: number | null } | null
   bar: { netSales: number, hours: number | null, salesPerHour: number | null } | null
@@ -439,7 +440,7 @@ export function buildFohHoursReport(requestedWeek?: string | null, opts?: { tren
       const we = addDays(ws, 6)
       const dc = classifyDays(db, ws, we, dataThrough)
       const svc = [...dc].filter(([, c]) => c.service).map(([d]) => d)
-      const point: FohTrendPoint = { weekStart: ws, weekEnd: we, serviceNights: svc.length, guests: null, fohHours: null, guestsPerHour: null, netSales: null, serverHours: null, salesPerHour: null, orders: null, turnMinutes: null, floor: null, bar: null }
+      const point: FohTrendPoint = { weekStart: ws, weekEnd: we, serviceNights: svc.length, guests: null, fohHours: null, guestsPerHour: null, netSales: null, serverHours: null, salesPerHour: null, orders: null, turnMinutes: null, voids: null, floor: null, bar: null }
       if (svc.length >= MIN_NIGHTS_FOR_TREND_POINT) {
         const wrows = rowsFor(ws, we)
         const svcSet = new Set(svc)
@@ -455,6 +456,7 @@ export function buildFohHoursReport(requestedWeek?: string | null, opts?: { tren
           point.salesPerHour = t.perHour
           point.orders = t.orders
           point.turnMinutes = t.turnMinutes && t.turnMinutes > 0 ? t.turnMinutes : null
+          point.voids = t.voids
         }
         const part = (x: FohProductivityRow | null) => (x ? { netSales: x.netSales, hours: x.hours, salesPerHour: x.perHour } : null)
         point.floor = part(prod.groupTotals.floor)
