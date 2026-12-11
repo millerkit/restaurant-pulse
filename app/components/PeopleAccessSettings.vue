@@ -39,6 +39,11 @@ async function previewAs(role: 'gm' | 'kitchen' | 'floor' | 'beverage') {
   busy.value = true
   try {
     await $fetch('/api/view-as', { method: 'POST', body: { role } })
+    // Reset before navigating, not after: the browser can restore this exact page (and its
+    // Vue state, busy included) from bfcache on a later Back press, which would otherwise
+    // leave every button here permanently (and invisibly, since .pa-remove has no :disabled
+    // style) disabled.
+    busy.value = false
     window.location.href = '/'
   } catch (err: any) {
     message.value = { kind: 'error', text: err?.data?.statusMessage || err?.message || 'Could not start the preview.' }
