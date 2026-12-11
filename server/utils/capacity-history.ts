@@ -52,11 +52,14 @@ const LOCATIONS: { key: LocationKey, start: string, end: string, serviceDows: nu
 export const CAMBRIDGE_ST_START = LOCATIONS[1]!.start
 
 type Metric = 'covers' | 'spend' | 'revenue'
-// One location-month: regular nights (the covers index) and every open night (revenue / spend).
+// One location-month, regular nights only for every metric (2026-12-11): covers per night, sales per
+// night and spend per guest. `revenue` is the month's core dine-in sales less whatever landed on a
+// left-out night (buyout, event, holiday, private party): a buyout's price rings into dine-in but its
+// guests mostly don't count (orders over 50 guests are dropped), so leaving it in inflated December
+// 2026's spend per guest to +45%. Money on a closed day (a deposit that drifted) stays in the month.
 type MonthStats = {
   loc: LocationKey, ym: string, year: number, month: number,
-  regularNights: number, regularCovers: number,
-  openNights: number, openCovers: number, revenue: number
+  regularNights: number, regularCovers: number, revenue: number
 }
 export type MonthlyIndexPoint = { month: number, indexPct: number | null, years: number[], observations: { year: number, indexPct: number, weight: number }[] }
 
@@ -124,28 +127,29 @@ export function loadCapacityHistory(db: Db) {
     const k = `${loc}:${ym}`
     let s = stats.get(k)
     if (!s) {
-      s = { loc, ym, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), regularNights: 0, regularCovers: 0, openNights: 0, openCovers: 0, revenue: 0 }
+      s = { loc, ym, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), regularNights: 0, regularCovers: 0, revenue: 0 }
       stats.set(k, s)
     }
     return s
   }
   for (const n of nights) {
     const s = statFor(n.loc, n.ym)
-    s.openNights++
-    s.openCovers += n.covers
     if (n.regular) { s.regularNights++; s.regularCovers += n.covers }
   }
   // Revenue by month total, not by night: cash-basis deposits land on other days than the
-  // night they belong to, but within a month they even out.
+  // night they belong to, but within a month they even out. Left-out nights' own sales come off
+  // (a dated special night or holiday counts whatever its guest count; a buyout can show 2 guests).
+  const leftOutDates = new Set([...specialNights, ...holidays, ...nights.filter(n => !n.regular).map(n => n.date)])
   for (const r of revenueRows) {
+    if (leftOutDates.has(r.date)) continue
     const loc = locationOf(r.date)
     const s = loc ? stats.get(`${loc.key}:${r.date.slice(0, 7)}`) : undefined
     if (s) s.revenue += r.revenue
   }
   function valueOf(s: MonthStats, metric: Metric): number | null {
     if (metric === 'covers') return s.regularNights > 0 ? s.regularCovers / s.regularNights : null
-    if (s.revenue <= 0 || s.openNights === 0) return null
-    return metric === 'revenue' ? s.revenue / s.openNights : s.revenue / s.openCovers
+    if (s.revenue <= 0 || s.regularNights === 0) return null
+    return metric === 'revenue' ? s.revenue / s.regularNights : s.revenue / s.regularCovers
   }
   const isFull = (s: MonthStats | undefined) => !!s && s.regularNights >= MIN_NIGHTS_FOR_FULL_MONTH
 
@@ -228,14 +232,14 @@ export function loadCapacityHistory(db: Db) {
   const historicalYears = priorYears.length > 0 ? [priorYears[priorYears.length - 1]!] : []
   const chartYears = [...historicalYears, asOfYear]
   // `value` is the month's real figure (covers per regular night, spend per cover, or core dine-in
-  // revenue per open night) for the page's hover detail; `inProgress` marks the month still under way.
+  // revenue per regular night) for the page's hover detail; `inProgress` marks the month still under way.
   const asOfYm = asOfDate.slice(0, 7)
   type SeriesPoint = { year: number, month: number, indexPct: number, value: number, openDays: number, location: LocationKey, partial: boolean, inProgress: boolean }
   function buildSeries(metric: Metric): SeriesPoint[] {
     const series: SeriesPoint[] = []
     for (const s of [...stats.values()].sort((a, b) => a.ym.localeCompare(b.ym))) {
       if (!chartYears.includes(s.year)) continue
-      const nightsUsed = metric === 'covers' ? s.regularNights : s.openNights
+      const nightsUsed = s.regularNights
       if (nightsUsed < MIN_NIGHTS_FOR_CHART_POINT) continue
       const value = valueOf(s, metric)
       if (value == null) continue

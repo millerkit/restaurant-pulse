@@ -7330,3 +7330,18 @@ Summary said the reserve was $1.1K short of the $61.7K Dec 20 payment after Kit'
 ## 2026-12-11: Cash & Loans "All Payments Due Dec 20" table removed
 
 Kit asked to drop the table listing every Dec 20, 2026 payment (7 investor notes' catch-up interest + installment #1, $61,693 total); it had done its job. Removed the section and its totals from `app/pages/cashflow.vue` and `catchUpDayPayments` from `/api/cashflow`. The "Upcoming Loan Payments" table (next 45 days) still lists those payments with their catch-up flag until they pass.
+
+## 2026-12-11: Spend per guest on regular nights only, everywhere
+
+Kit noticed Seasonal Trends showed December 2026's spend per guest at +45% and asked whether the week's buyouts skewed it, and to make every spend-per-guest figure use regular service nights only.
+
+**The bug**: `server/utils/capacity-history.ts` divided the month's QBO core dine-in sales by the guests on *every* open night (and sales per night by every open night). A buyout's price rings into dine-in (4010), but its guests mostly don't count: orders over 50 guests are dropped, so Dec 8 (General Catalyst, $13.3K) showed 47 guests and Dec 10 (BRG, $12.0K) 2 guests, which isn't even an open night. December read 8 nights, $135.50 a guest.
+
+**Fix**: the month's revenue is now core sales less whatever landed on a left-out night (dated special night other than catering, holiday, private-party night, Mass Ave off-day), over regular nights' guests and regular nights. Money on a closed day (a drifted deposit) stays in the month. Measured on production (read-only): December spend per guest +45% → +8% ($135.5 → $100.2), sales per night +20% → −7%; November spend +4% → +2% (Nov 12 buyout, Nov 17 Wild Things out); June–October unchanged (no special nights). The Cambridge St baseline moved $93.7 → $93.1. The covers index and forecast never used these series (display only).
+
+**Audit of the other spend-per-guest figures** (new helpers in `server/utils/regular-nights.ts`: `leftOutNightDates`, `REGULAR_NIGHT_SQL`):
+- Already regular nights only: Covers & Spend (`capacity.get.ts`, area trends), Summary's weekly spend (`ordinary` nights), `revenue-projection.ts`, Sales Strategy campaigns.
+- Relied only on the 0.6–1.4× outlier filter, now also leave out dated special nights/holidays: `weekly-targets.ts` (weekday goals' shares, Summary's "typical" spend, `/api/dashboard`) and `breakeven.ts`. A buyout night was almost always an outlier already, so little changes.
+- Summed every night per area, now regular nights only: `capacity-actuals.ts` `blendForRange` (the forecast's per-area spend per guest, recomputed on every refresh) and What-If's per-area trailing figures (`revenue-modeling.get.ts`). On production's Oct–Nov basis: Dining Room $94.13 → $94.19, Bar $61.96 → $65.16, Salon $39.17 → $39.33, Chef's Counter $250.52 → $252.17, Outdoor unchanged. So the Bar line of next year's food/beverage budget rises ~5% at the first refresh after deploy.
+
+Typecheck: 234 errors before and after.

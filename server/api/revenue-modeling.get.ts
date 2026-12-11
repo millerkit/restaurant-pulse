@@ -113,7 +113,7 @@ export default defineEventHandler(() => {
     const rows = db.prepare(`
       SELECT area_id AS areaId, SUM(covers) AS covers, SUM(revenue) AS revenue, COUNT(*) AS nights
       FROM daily_toast_area_metrics
-      WHERE date BETWEEN ? AND ?
+      WHERE date BETWEEN ? AND ? AND ${REGULAR_NIGHT_SQL}
       GROUP BY area_id
     `).all(trailingWindow.start, trailingWindow.end) as { areaId: number, covers: number, revenue: number, nights: number }[]
     const byArea = new Map(rows.map(r => [r.areaId, r]))

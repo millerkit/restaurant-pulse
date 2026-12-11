@@ -28,6 +28,16 @@ export function seasonalCapacity(a: RegularNightArea, d: string): number | null 
   return isSummer(d) ? a.capacity_may_oct : a.capacity_nov_apr
 }
 
+// Dates that are never a regular night whatever their guest count: dated holidays and special nights
+// other than catering (which runs alongside a normal night). Every spend per guest in the app leaves
+// these out (2026-12-11): a buyout's price lands in dine-in sales while its guests mostly don't count.
+export function leftOutNightDates(db: Database.Database, from: string, to: string): Set<string> {
+  return new Set([...loadPlannedNights(db, from, to).values()].filter(p => p.kind !== 'catering').map(p => p.date))
+}
+// The same rule as a SQL condition on a `date` column, for per-area sums.
+export const REGULAR_NIGHT_SQL = `date NOT IN (SELECT date FROM holiday_closures)
+  AND date NOT IN (SELECT date FROM special_nights WHERE kind != 'catering')`
+
 export function loadRegularNights(db: Database.Database, from: string, to: string) {
   const planned = loadPlannedNights(db, from, to)
   const totals = db.prepare('SELECT date, covers FROM daily_toast_metrics WHERE date BETWEEN ? AND ? ORDER BY date')

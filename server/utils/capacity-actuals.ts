@@ -2,6 +2,7 @@
 // capacity forecast (server/utils/capacity-forecast.ts) for each area's spend
 // per guest.
 import type Database from 'better-sqlite3'
+import { REGULAR_NIGHT_SQL } from './regular-nights'
 
 type Db = Database.Database
 
@@ -26,13 +27,15 @@ export type AreaBlend = {
 // CHEFS_COUNTER_FOOD_PRICE_PER_COVER); every other area is split using the
 // restaurant-wide real Food/Beverage revenue mix over the same range, a
 // known simplification since QBO has no per-area revenue signal.
+// Regular nights only (2026-12-11): buyouts, events, off-site nights and holidays are left out, so a
+// buyout's tab can't lift an area's spend per guest (regular-nights.ts).
 export function blendForRange(db: Db, start: string, end: string): AreaBlend {
   const areas = db.prepare('SELECT id FROM capacity_areas ORDER BY id').all() as { id: number }[]
   const rows = db.prepare(`
     SELECT area_id AS areaId, SUM(covers) AS covers, SUM(revenue) AS revenue,
       SUM(food_revenue) AS foodRevenue, SUM(beverage_revenue) AS beverageRevenue
     FROM daily_toast_area_metrics
-    WHERE date BETWEEN ? AND ?
+    WHERE date BETWEEN ? AND ? AND ${REGULAR_NIGHT_SQL}
     GROUP BY area_id
   `).all(start, end) as { areaId: number; covers: number; revenue: number; foodRevenue: number | null; beverageRevenue: number | null }[]
   const byArea = new Map(rows.map(r => [r.areaId, r]))

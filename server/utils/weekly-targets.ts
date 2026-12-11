@@ -164,8 +164,10 @@ export function computeWeeklyRevenueTargets(): WeeklyRevenueTargets {
   // already fail the covers filter — kept explicit for clarity.
   type OpenDay = { date: string, dow: number, revenue: number, covers: number }
   const allOpenDays: OpenDay[] = []
+  // Buyouts, events, off-site nights and holidays aren't regular nights (regular-nights.ts).
+  const leftOut = leftOutNightDates(db, NEW_LOCATION_START, '9999-12-31')
   for (const [date, covers] of coversByDate) {
-    if (covers < MIN_COVERS_FOR_OPEN_DAY) continue
+    if (covers < MIN_COVERS_FOR_OPEN_DAY || leftOut.has(date)) continue
     const revenue = coreRevenueByDate.get(date)
     if (revenue == null || revenue <= 0) continue
     const dow = new Date(`${date}T00:00:00Z`).getUTCDay()

@@ -140,10 +140,12 @@ export function computeBreakeven(db: Db, year: number, month: number, payrollMod
       GROUP BY dli.date
     `).all(...CORE_REVENUE_ACCOUNT_NUMBERS, windowStart, asOfDate) as { date: string, revenue: number }[]).map(r => [r.date, r.revenue]))
     const coverRows = db.prepare('SELECT date, covers FROM daily_toast_metrics WHERE date BETWEEN ? AND ?').all(windowStart, asOfDate) as { date: string, covers: number }[]
+    // Buyouts, events, off-site nights and holidays aren't regular nights (regular-nights.ts).
+    const leftOut = leftOutNightDates(db, windowStart, asOfDate)
     for (const { date, covers } of coverRows) {
       const revenue = revenueByDate.get(date)
       const dow = new Date(`${date}T00:00:00Z`).getUTCDay()
-      if (covers < MIN_COVERS_FOR_OPEN_DAY || revenue == null || revenue <= 0 || dow === 1) continue
+      if (covers < MIN_COVERS_FOR_OPEN_DAY || revenue == null || revenue <= 0 || dow === 1 || leftOut.has(date)) continue
       allOpenDays.push({ date, dow, revenue, covers })
     }
   }
