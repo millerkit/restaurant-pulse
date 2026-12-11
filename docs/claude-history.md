@@ -7437,3 +7437,7 @@ Typecheck: 234 errors, none new.
 
 - Kit asked for a compact chart like "Weekly guests a night, by area" for spend. A second `SparklineTrendTable` sits under it: "Weekly Spend per Guest, By Area", same 12 complete weeks, regular nights and open-area rule (`/api/capacity/area-trends` now also sums Toast area revenue). Each week's point = the area's Toast check revenue ÷ its guests that week; a week under 10 guests (`MIN_SPEND_COVERS`) has no point (shows as a gap). Change = last 4 weeks vs. the prior 4, pooled (revenue ÷ guests). Columns: Latest Week, Last 4 Weeks, Plan (`per_cover_revenue_food + _beverage`). Areas closed for the season are hidden, as above.
 - Verified locally (data through Nov 4): Dining Room $95 last 4 weeks vs. $94 plan, Chef's Counter $261 vs. $258.
+
+## 2026-12-11 — Five undated buyout/event nights dated in production
+
+- Dated in production the same day with Kit's approval (backup taken, then deleted): Sep 30, Oct 11, Oct 16 as buyouts (expected_revenue = that night's QBO dine-in, 4000–4028: $10,000, $12,000, $12,372; Oct 16 booked_on 2026-08-13 from the invoice) and Oct 20, Oct 21 as on-site events (event_revenue = QBO 41xx: $13,583.99, $13,574; ticket_price $125). Afterwards no regular night since opening falls outside 0.6–1.4× the median Dining Room spend; October = 23 regular nights, 89.6 guests a night, Dining Room $95.19 a guest. Written directly to `special_nights`, so the forecast refresh (covers index) runs at the next sync.
