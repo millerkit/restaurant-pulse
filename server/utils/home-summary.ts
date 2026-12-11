@@ -263,8 +263,9 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
     let kind: Night['kind'] = 'ordinary'
     if (plan && (plan.kind === 'closed' || plan.kind === 'offsite')) kind = 'closed'
     // Too few guests reads as closed only once the night is synced; a night to come has no covers yet.
-    else if (!!toastThrough && date <= toastThrough && (covers ?? 0) < MIN_COVERS_FOR_OPEN_DAY && !(event > 0)) kind = 'closed'
+    // A dated buyout/event is never "closed", even when few guests were counted (a buyout's guests mostly aren't).
     else if (plan && (plan.kind === 'buyout' || plan.kind === 'event')) kind = 'event'
+    else if (!!toastThrough && date <= toastThrough && (covers ?? 0) < MIN_COVERS_FOR_OPEN_DAY && !(event > 0)) kind = 'closed'
     else if (t?.dollarTarget != null && isEventNight(core ?? 0, event, t.dollarTarget)) kind = 'event'
     return { date, covers, core, event, plan, coversTarget: t?.coversTarget ?? null, dollarTarget: t?.dollarTarget ?? null, kind }
   })

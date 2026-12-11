@@ -7413,3 +7413,8 @@ Typecheck: 234 errors, none new.
   22,609 ÷ 1/5 = 113,045; parents skipped; other income floored at budget). **Not checked in a browser**: the local Basic Auth
   login could not be read in this session, so compare both pages on production data after deploy (Net Income and each
   category's Projected should be identical on Budget Check and Budget's Total/month tab).
+
+## 2026-12-11 — Summary: buyout night no longer reads "Closed"; next week labelled as estimates
+
+- `nightsFor` (`server/utils/home-summary.ts`) checked "under 15 guests = closed" before "dated buyout/event", so a buyout whose guests mostly aren't counted (price rings into dine-in, event = 0) showed as Closed once synced (Thu Dec 10, BRG buyout). A dated buyout/event now wins.
+- Future-week panel on Summary carries one line: projected estimates, the usual weekday night adjusted for the booking pace (`.estimate-note`, `app/pages/index.vue`).

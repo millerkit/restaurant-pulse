@@ -136,6 +136,8 @@ async function saveNote() {
               </div>
               <p v-if="w.headline" :class="['headline', { lead: w.key === leadKey }]">{{ w.headline }}</p>
 
+              <p v-if="w.kind === 'future'" class="estimate-note"><span aria-hidden="true">~</span> Projected estimates: the usual night for each weekday, adjusted for how the book is filling.</p>
+
               <div v-if="w.stats.length" class="stats">
                 <div v-for="st in w.stats" :key="st.label" :class="['stat', st.tone]">
                   <span class="stat-label">{{ st.label }}</span>
@@ -270,6 +272,7 @@ async function saveNote() {
 .week-panel.future .night { background: transparent; border-style: dashed; border-color: color-mix(in srgb, var(--ink) 16%, transparent); }
 /* Nights to come, shaded by how the book looks against what's usually booked by now (always beside the
    card's ▲ ✓ ▼ ⚠ chip). Same tints as played nights; well behind takes the deeper shortfall step. */
+.estimate-note { margin: 0 0 12px; font-size: 0.85rem; color: var(--ink-3); }
 .night.is-upcoming.tone-good, .week-panel.future .night.is-upcoming.tone-good { background: color-mix(in srgb, var(--good) 18%, var(--surface)); border: 1px solid color-mix(in srgb, var(--good) 45%, transparent); }
 .night.is-upcoming.tone-concern, .week-panel.future .night.is-upcoming.tone-concern { background: color-mix(in srgb, var(--warning) 18%, var(--surface)); border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); }
 .night.is-upcoming.tone-serious, .week-panel.future .night.is-upcoming.tone-serious { background: color-mix(in srgb, var(--shortfall) 22%, var(--surface)); border: 1px solid color-mix(in srgb, var(--shortfall-deep) 50%, transparent); }
