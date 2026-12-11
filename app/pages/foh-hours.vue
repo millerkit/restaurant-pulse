@@ -1,55 +1,99 @@
 <script setup lang="ts">
-// Three views: Hours (default) = FOH hours for a Mon–Sun week from Toast time entries, per person per day, grouped
-// Floor / Bar / Concierge (managers are left out); Productivity = Toast's Employee productivity figures in separate
-// Floor and Bar tables, listed by name (sortable by clicking a column); Trends = weekly guests per FOH hour, team sales
-// per hour and average turn (Chart or Table). Kit, 2026-12-11: these are raw Toast figures, shown as context, never
-// as a ranking or a target, so nothing opens sorted by a figure and each view carries a one-line note
-// (shared/utils/foh-notes.ts). Guests per FOH hour is labelled a staffing measure and has no trend line.
+// Two views: Hours (default) = FOH hours for a Mon–Sun week from Toast time entries, per person per day, grouped
+// Floor / Bar / Concierge (managers are left out); Productivity = compact team trends (last 12 complete weeks, one
+// sparkline per measure, SparklineTrendTable.vue as on Covers & Spend), then Toast's Employee productivity figures for
+// the picked week in separate Floor and Bar tables, listed by name (sortable by clicking a column). Kit, 2026-12-11:
+// these are raw Toast figures, shown as context, never as a ranking or a target: nothing opens sorted by a figure,
+// trends are team-level only with the change in plain ink (no good/bad colour), guests per FOH hour is labelled a
+// staffing measure, and each part carries a one-line note (shared/utils/foh-notes.ts).
 // For the GM and the Floor Manager; both see the sales dollars (Kit's call, 2026-11-17).
 // "Download report" gives a standalone HTML file to send. Data: server/utils/foh-hours-report.ts.
 // Same layout as the BOH report on Kitchen Hours (app/components/BohHoursReport.vue).
 import site from '~/config/site.json'
 import type { FohHoursReport, FohProductivityRow, FohTrendPoint } from '../../server/utils/foh-hours-report'
+import type { SparkRow } from '~/components/SparklineTrendTable.vue'
 import { FOH_PRODUCTIVITY_NOTE, FOH_TRENDS_NOTE } from '#shared/utils/foh-notes'
 
 useHead({ title: `${site.restaurantName} — FOH Hours & Productivity` })
 
-// Three views, kept in the URL (?show=): Hours (default), Productivity, Trends. The week picker applies to the first two.
-const tabs = [{ key: 'hours', label: 'Hours' }, { key: 'productivity', label: 'Productivity' }, { key: 'trends', label: 'Trends' }] as const
+// Two views, kept in the URL (?show=): Hours (default) and Productivity. The old ?show=trends falls back to Hours.
+const tabs = [{ key: 'hours', label: 'Hours' }, { key: 'productivity', label: 'Productivity' }] as const
 const tab = usePageTab(tabs.map(t => t.key), 'hours')
 
 const week = ref<string | null>(null)
 const query = computed(() => (week.value ? { week: week.value } : {}))
 const { data, pending, error, refresh } = await useFetch<FohHoursReport>('/api/foh-hours', { query, lazy: true })
 
-// Weekly trend charts: complete weeks, normal-service nights only (server/utils/foh-hours-report.ts). A per-viewer
-// Chart/Table choice is remembered in localStorage when it is available.
+// Team trends: complete weeks, normal-service nights only (server/utils/foh-hours-report.ts), the latest 12.
 const { data: trends } = await useFetch<FohTrendPoint[]>('/api/foh-hours/trends', { lazy: true })
-const trendView = ref<'chart' | 'table'>('chart')
-onMounted(() => {
-  try {
-    const v = localStorage.getItem('foh-trend-view')
-    if (v === 'chart' || v === 'table') trendView.value = v
-  } catch {}
-})
-watch(trendView, (v) => {
-  try { localStorage.setItem('foh-trend-view', v) } catch {}
-})
 const trendPoints = computed(() => trends.value ?? [])
-const withValue = (k: 'guestsPerHour' | 'salesPerHour' | 'turnMinutes') => trendPoints.value.filter(p => p[k] !== null).length
 const fmtInt = (n: number | null) => (n === null ? '–' : Math.round(n).toLocaleString('en-US'))
-const chartGph = computed(() => trendPoints.value.map(p => ({
-  weekStart: p.weekStart, weekEnd: p.weekEnd, value: p.guestsPerHour,
-  rows: [{ label: 'Guests', value: fmtInt(p.guests) }, { label: 'FOH hours', value: p.fohHours === null ? '–' : p.fohHours.toFixed(1) }, { label: 'Normal nights', value: String(p.serviceNights) }]
-})))
-const chartSph = computed(() => trendPoints.value.map(p => ({
-  weekStart: p.weekStart, weekEnd: p.weekEnd, value: p.salesPerHour,
-  rows: [{ label: 'Net sales', value: p.netSales === null ? '–' : fmtMoney(p.netSales) }, { label: 'Server hours', value: p.serverHours === null ? '–' : p.serverHours.toFixed(1) }, { label: 'Normal nights', value: String(p.serviceNights) }]
-})))
-const chartTurn = computed(() => trendPoints.value.map(p => ({
-  weekStart: p.weekStart, weekEnd: p.weekEnd, value: p.turnMinutes,
-  rows: [{ label: 'Normal nights', value: String(p.serviceNights) }]
-})))
+// Pools weeks the way one long week would add up (sum ÷ sum), so Last 4 weeks isn't an average of averages.
+function pool(pts: FohTrendPoint[], num: (p: FohTrendPoint) => number | null | undefined, den: (p: FohTrendPoint) => number | null | undefined) {
+  let n = 0, d = 0
+  for (const p of pts) {
+    const a = num(p), b = den(p)
+    if (a == null || b == null || b <= 0) continue
+    n += a; d += b
+  }
+  return d > 0 ? n / d : null
+}
+type Measure = {
+  key: string, label: string, minSpan: number, fmt: (v: number) => string
+  value: (p: FohTrendPoint) => number | null
+  num: (p: FohTrendPoint) => number | null | undefined
+  den: (p: FohTrendPoint) => number | null | undefined
+  tip: (p: FohTrendPoint, v: number) => string  // the week's figure in words, for the hover tip
+}
+const turnWeight = (p: FohTrendPoint) => (p.turnMinutes !== null && p.orders ? p.orders : null)
+const measures: Measure[] = [
+  { key: 'gph', label: 'Staffing: guests per FOH hour', minSpan: 0.1, fmt: v => v.toFixed(1),
+    value: p => p.guestsPerHour, num: p => p.guests, den: p => p.fohHours,
+    tip: (p, v) => `${v.toFixed(1)} guests per FOH hour (${fmtInt(p.guests)} guests ÷ ${p.fohHours?.toFixed(1) ?? '–'} hrs)` },
+  { key: 'floor', label: 'Floor sales per hour', minSpan: 1, fmt: v => fmtMoney(v),
+    value: p => p.floor?.salesPerHour ?? null, num: p => p.floor?.netSales, den: p => p.floor?.hours,
+    tip: (p, v) => `${fmtMoney(v)} an hour (${fmtMoney(p.floor?.netSales ?? null)} ÷ ${p.floor?.hours?.toFixed(1) ?? '–'} hrs)` },
+  { key: 'bar', label: 'Bar sales per hour', minSpan: 1, fmt: v => fmtMoney(v),
+    value: p => p.bar?.salesPerHour ?? null, num: p => p.bar?.netSales, den: p => p.bar?.hours,
+    tip: (p, v) => `${fmtMoney(v)} an hour (${fmtMoney(p.bar?.netSales ?? null)} ÷ ${p.bar?.hours?.toFixed(1) ?? '–'} hrs)` },
+  { key: 'turn', label: 'Average turn', minSpan: 1, fmt: v => fmtTurn(v),
+    value: p => p.turnMinutes, num: p => (p.turnMinutes !== null && p.orders ? p.turnMinutes * p.orders : null), den: turnWeight,
+    tip: (p, v) => `${fmtTurn(v)} average turn (${fmtInt(p.orders)} orders)` }
+]
+const trendRows = computed<SparkRow[]>(() => {
+  const pts = trendPoints.value
+  if (!pts.length) return []
+  const recent = pts.slice(-4)
+  const prior = pts.slice(-8, -4)
+  return measures.map((m) => {
+    const r4 = pool(recent, m.num, m.den)
+    const p4 = prior.length === 4 ? pool(prior, m.num, m.den) : null
+    let change: SparkRow['change'] = null
+    if (r4 !== null && p4 !== null && p4 > 0) {
+      const delta = r4 - p4
+      const pct = delta / p4
+      // Guests per hour moves in hundredths (1.88 → 1.83), so its change gets two decimals.
+      const abs = m.key === 'turn' ? `${Math.round(Math.abs(delta))}m` : m.key === 'gph' ? Math.abs(delta).toFixed(2) : m.fmt(Math.abs(delta))
+      change = { dir: Math.abs(pct) < 0.03 ? 'flat' : pct > 0 ? 'up' : 'down', text: `${delta >= 0 ? '+' : '−'}${abs} (${pct >= 0 ? '+' : '−'}${Math.abs(pct * 100).toFixed(0)}%)` }
+    }
+    const latest = [...pts].reverse().map(m.value).find(v => v !== null) ?? null
+    return {
+      key: m.key,
+      label: m.label,
+      minSpan: m.minSpan,
+      points: pts.map((p) => {
+        const v = m.value(p)
+        return {
+          weekStart: p.weekStart,
+          value: v,
+          tip: v === null ? `Week of ${fmtDate(p.weekStart)}: not enough normal nights` : `Week of ${fmtDate(p.weekStart)}: ${m.tip(p, v)}`
+        }
+      }),
+      change,
+      cells: [latest === null ? '–' : m.fmt(latest), r4 === null ? '–' : m.fmt(r4)]
+    }
+  })
+})
 
 const fmtH = (n: number) => (n === 0 ? '–' : n.toFixed(1))
 const fmtMoney = (n: number | null) => (n === null ? '–' : `$${Math.round(n).toLocaleString('en-US')}`)
@@ -146,73 +190,24 @@ const downloadHref = computed(() => `/api/foh-hours/report${data.value ? `?week=
 
     <PageTabs v-if="data && data.hasData" v-model="tab" :tabs="[...tabs]" label="FOH Hours views" />
 
-    <section v-if="tab === 'trends' && trendPoints.length" class="trends">
+    <section v-if="tab === 'productivity' && data && data.hasData && trendRows.length" class="trends">
       <div class="section-head">
-        <div class="section-label">Weekly trends</div>
+        <div class="section-label">Team trends</div>
         <div class="section-note">{{ FOH_TRENDS_NOTE }}</div>
       </div>
-      <div class="controls">
-        <span class="quiet">Last {{ trendPoints.length }} complete weeks · normal-service nights only</span>
-        <div class="view-switch" role="group" aria-label="Chart or table">
-          <button type="button" :class="{ active: trendView === 'chart' }" :aria-pressed="trendView === 'chart'" @click="trendView = 'chart'">Chart</button>
-          <button type="button" :class="{ active: trendView === 'table' }" :aria-pressed="trendView === 'table'" @click="trendView = 'table'">Table</button>
-        </div>
-      </div>
-      <template v-if="trendView === 'chart'">
-        <div class="chart-title">Staffing: guests per FOH hour <span class="trend-note">(how busy we were for the hours staffed)</span></div>
-        <div class="table-card chart-card">
-          <WeeklyTrendChart v-if="withValue('guestsPerHour') > 0" :points="chartGph" format="ratio" label="Guests per FOH hour" :trend-line="false" />
-          <div v-else class="quiet pad">No weeks with enough normal nights yet.</div>
-        </div>
-        <div class="chart-title">Team sales per hour (servers and bartenders) <span class="trend-note">(dashed line = trend)</span></div>
-        <div class="table-card chart-card">
-          <WeeklyTrendChart v-if="withValue('salesPerHour') > 0" :points="chartSph" format="dollars" label="Sales per hour" />
-          <div v-else class="quiet pad">Sales per server need the history backfill (see CLAUDE.md, FOH Hours).</div>
-        </div>
-        <div class="chart-title">Average turn time <span class="trend-note">(dashed line = trend)</span></div>
-        <div class="table-card chart-card">
-          <WeeklyTrendChart v-if="withValue('turnMinutes') > 0" :points="chartTurn" format="minutes" label="Average turn time" />
-          <div v-else class="quiet pad">Sales per server need the history backfill (see CLAUDE.md, FOH Hours).</div>
-        </div>
-      </template>
-      <div v-else class="table-card">
-        <table class="hours-table trend-table">
-          <caption>Weekly FOH trends</caption>
-          <thead>
-            <tr>
-              <th scope="col">Week (Mon–Sun)</th>
-              <th scope="col">Normal nights</th>
-              <th scope="col">Guests</th>
-              <th scope="col">FOH hours</th>
-              <th scope="col">Guests / FOH hr (staffing)</th>
-              <th scope="col">Net sales</th>
-              <th scope="col">Server hours</th>
-              <th scope="col">Sales / hr</th>
-              <th scope="col">Avg turn</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="p in [...trendPoints].reverse()" :key="p.weekStart">
-              <th scope="row">{{ fmtDate(p.weekStart) }} – {{ fmtDate(p.weekEnd) }}</th>
-              <td>{{ p.serviceNights }}</td>
-              <td>{{ fmtInt(p.guests) }}</td>
-              <td>{{ p.fohHours === null ? '–' : p.fohHours.toFixed(1) }}</td>
-              <td class="total">{{ p.guestsPerHour === null ? '–' : p.guestsPerHour.toFixed(1) }}</td>
-              <td>{{ p.netSales === null ? '–' : fmtMoney(p.netSales) }}</td>
-              <td>{{ p.serverHours === null ? '–' : p.serverHours.toFixed(1) }}</td>
-              <td class="total">{{ fmtMoney(p.salesPerHour) }}</td>
-              <td>{{ fmtTurn(p.turnMinutes) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <p class="quiet trend-scope">
+        Last {{ trendPoints.length }} complete weeks through {{ fmtDate(trendPoints[trendPoints.length - 1]!.weekEnd) }}, normal-service nights only. Each line has its own scale.
+      </p>
+      <SparklineTrendTable
+        :rows="trendRows"
+        :columns="['Latest week', 'Last 4 weeks']"
+        row-header="Team"
+        caption="Weekly team trends: guests per FOH hour, floor and bar sales per hour, and average turn, with the latest week and the last four weeks"
+        neutral-change
+      />
     </section>
-    <div v-else-if="tab === 'trends' && data && data.hasData" class="note-card">
-      <span class="chip warning">Not enough history yet</span>
-      <span class="quiet">Trends need complete weeks of hours (and, for sales and turn time, the server-sales backfill).</span>
-    </div>
 
-    <section v-if="data && data.hasData && tab !== 'trends'" class="foh">
+    <section v-if="data && data.hasData" class="foh">
       <div class="bar">
         <div class="week-nav" role="group" aria-label="Choose week">
           <button type="button" :disabled="!data.prevWeek" aria-label="Previous week" @click="week = data.prevWeek">‹</button>
@@ -457,16 +452,8 @@ const downloadHref = computed(() => `/api/foh-hours/report${data.value ? `?week=
 .daytag { display: block; margin-top: 2px; font-size: 10px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink-3); }
 .daytag.special { color: var(--accent); }
 .hours-head { margin-top: 4px; }
-.trends { margin-bottom: 28px; }
-.controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 10px; }
-.view-switch { display: inline-flex; border: 1px solid var(--hair); border-radius: 8px; overflow: hidden; }
-.view-switch button { font: inherit; font-size: 12px; font-weight: 700; padding: 5px 14px; border: none; background: var(--surface-alt); color: var(--ink-2); cursor: pointer; }
-.view-switch button + button { border-left: 1px solid var(--hair); }
-.view-switch button.active { background: var(--accent); color: white; }
-.trend-note { font-weight: 400; color: var(--ink-3); }
-.chart-card { padding: 16px 12px 8px; }
-.chart-card .pad { padding: 12px 8px; }
-.hours-table.trend-table { min-width: 760px; }
+.trends { margin-bottom: 18px; }
+.trend-scope { margin: 0 0 8px; font-size: 12px; }
 .counter-block { margin-top: 16px; }
 .prod-block + .prod-block { margin-top: 4px; }
 .chart-title { font-size: 12px; font-weight: 700; color: var(--ink-2); margin: 14px 0 6px; }

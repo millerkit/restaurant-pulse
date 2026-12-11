@@ -7377,3 +7377,24 @@ chart 1 has no trend line, 2 and 3 do; download has the note and both tables). T
 - **Needs by hand**: JEs posted before the memo change have a blank memo on the 4910 comp line, so edit the memo on 12/10's JE (MJ2542ME, line 4910 $1,100) and any earlier comps to "Comped gift cards (friends/press/media)"; the next nightly sync picks them up.
 - **Known limit**: redeeming a comped card debits 2440 and lowers the cushion though no cash was held for it (conservative).
 - Related QBO cleanup this week (no app code): prepaid retail pickups were debiting 2410 (MarginEdge "Deposit Sales Collected" → 2410); mapping now sends "Deposit Sales Collected" and "Gross Sales Deferred" to 2450 so they net on buyout nights, and buyout redemption stays on 2410 via "Tender Total: Deposit Redemption". New QBO account 1280 Cash Clearing & In Transit (parent for a "Toast Unpaid Checks" subaccount).
+
+## 2026-12-11: FOH Hours trends become a compact table on Productivity
+
+Kit asked for the FOH trend charts in the compact format of Covers & Spend's "Weekly guests a night, by area" table.
+- Covers & Spend's inline sparkline table moved into `app/components/SparklineTrendTable.vue` (rows of `{ label, points
+  { weekStart, value, tip }, change { dir, text }, cells[] }`, a per-row `minSpan`, and a `neutralChange` flag). Covers & Spend
+  now builds rows and passes them in; its rendered text, colours and line paths were compared before and after and are the
+  same (dot positions differ only in the last floating-point digit). The component carries its own copy of the `.pl-table`
+  styles, because the page's scoped styles can't reach into it.
+- FOH Hours: the Trends tab (three full charts, Chart/Table toggle) is gone; `WeeklyTrendChart.vue` was only used there and was
+  deleted. Productivity opens with "Team trends", above the week picker: Staffing: guests per FOH hour, Floor sales per hour, Bar
+  sales per hour, Average turn; columns Trend (12 weeks), Change (last 4 vs. prior 4), Latest week, Last 4 weeks. The change is
+  plain ink (`neutralChange`): on this page no figure is better up or down (more guests per hour can mean short-staffed, a longer
+  turn can be good hospitality). Weeks are pooled sum ÷ sum; turn is weighted by the week's orders (close to Toast's turn orders,
+  which leave out orders open over 8 hours). Guests per hour's change shows two decimals. Team-level only: no per-server lines.
+- Server: `MAX_TREND_WEEKS` 26 → 12; each trend point adds `orders`, `floor` and `bar` ({ netSales, hours, salesPerHour } from
+  `groupTotals`). Bar's hours are the shared bar login's clocked hours plus any bartender with 10+ orders of their own, so Bar
+  sales per hour is roughly the bar's sales per hour it was staffed through that login.
+Verified locally as the GM preview: four rows, grey change cells, hover tips with units; local data has only 5 complete weeks,
+so Change shows "—"; with the window shortened temporarily it matched hand calculations (Floor −$14 / −7%, turn +6m / +6%).
+Typecheck: 234 errors, none new.

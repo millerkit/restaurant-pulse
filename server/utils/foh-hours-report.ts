@@ -47,10 +47,10 @@ export const MIN_ORDERS_FOR_SERVICE_DAY = 20
 // 2026-11-17): a bartender or server with a stray order or two would show a meaningless sales per hour.
 // The shared bar login and the Chef's Counter table are exempt.
 export const MIN_ORDERS_FOR_PRODUCTIVITY_ROW = 10
-// Weekly trend charts (Kit, 2026-11-17): complete Mon-Sun weeks only, the most recent MAX_TREND_WEEKS, and a week
+// Weekly trends (Kit, 2026-11-17; compact table on Productivity since 2026-12-11): complete Mon-Sun weeks only, the most recent MAX_TREND_WEEKS, and a week
 // needs at least MIN_NIGHTS_FOR_TREND_POINT normal-service nights (a holiday-shortened or event-heavy week would
 // distort the line, so it is left as a gap).
-const MAX_TREND_WEEKS = 26
+const MAX_TREND_WEEKS = 12
 const MIN_NIGHTS_FOR_TREND_POINT = 3
 const MIN_COVERS_FOR_OPEN_DAY = 15
 
@@ -123,7 +123,11 @@ export interface FohTrendPoint {
   netSales: number | null       // team total on the productivity table (servers and bartenders, counter orders out)
   serverHours: number | null
   salesPerHour: number | null
+  orders: number | null         // team orders, to weight turn times when pooling weeks
   turnMinutes: number | null
+  // The Floor and Bar tables' totals (Bar = the shared bar login and bartenders; see buildProductivity).
+  floor: { netSales: number, hours: number | null, salesPerHour: number | null } | null
+  bar: { netSales: number, hours: number | null, salesPerHour: number | null } | null
 }
 export interface FohHoursReport {
   restaurantName: string
@@ -435,7 +439,7 @@ export function buildFohHoursReport(requestedWeek?: string | null, opts?: { tren
       const we = addDays(ws, 6)
       const dc = classifyDays(db, ws, we, dataThrough)
       const svc = [...dc].filter(([, c]) => c.service).map(([d]) => d)
-      const point: FohTrendPoint = { weekStart: ws, weekEnd: we, serviceNights: svc.length, guests: null, fohHours: null, guestsPerHour: null, netSales: null, serverHours: null, salesPerHour: null, turnMinutes: null }
+      const point: FohTrendPoint = { weekStart: ws, weekEnd: we, serviceNights: svc.length, guests: null, fohHours: null, guestsPerHour: null, netSales: null, serverHours: null, salesPerHour: null, orders: null, turnMinutes: null, floor: null, bar: null }
       if (svc.length >= MIN_NIGHTS_FOR_TREND_POINT) {
         const wrows = rowsFor(ws, we)
         const svcSet = new Set(svc)
@@ -443,13 +447,18 @@ export function buildFohHoursReport(requestedWeek?: string | null, opts?: { tren
         point.guests = [...covers.values()].reduce((s, v) => s + v, 0)
         point.fohHours = round1(sum(wrows.filter(r => isFoh(r.title) && !leftOut(r.guid) && svcSet.has(r.date))))
         point.guestsPerHour = perHour(ws, we)
-        const t = buildProductivity(db, ws, we, names, stationGuids, gmGuids, collectProdHours(wrows, dc, isFoh, stationGuids, gmGuids), svc).total
+        const prod = buildProductivity(db, ws, we, names, stationGuids, gmGuids, collectProdHours(wrows, dc, isFoh, stationGuids, gmGuids), svc)
+        const t = prod.total
         if (t) {
           point.netSales = t.netSales
           point.serverHours = t.hours
           point.salesPerHour = t.perHour
+          point.orders = t.orders
           point.turnMinutes = t.turnMinutes && t.turnMinutes > 0 ? t.turnMinutes : null
         }
+        const part = (x: FohProductivityRow | null) => (x ? { netSales: x.netSales, hours: x.hours, salesPerHour: x.perHour } : null)
+        point.floor = part(prod.groupTotals.floor)
+        point.bar = part(prod.groupTotals.bar)
       }
       trends.push(point)
     }
