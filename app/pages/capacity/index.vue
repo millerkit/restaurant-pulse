@@ -30,7 +30,7 @@ function setTab(t: Tab) {
 // ---------------------------------------------------------------------
 
 const { data: paceData, pending: pacePending, error: paceError, refresh: paceRefresh } = await useFetch('/api/capacity')
-const { data: trendData } = await useFetch<{ asOfAreaDate: string | null, throughDate: string | null, excludedNights: { date: string, kind: string, note: string | null }[], byWeekday?: { dow: number, nights: number, avgCovers: number | null, recent4Nights: number, recent4AvgCovers: number | null }[], areaTrends: { key: string, areaName: string, capacity: number | null, recent4WeekCoversPerNight: number | null, prior4WeekCoversPerNight: number | null, points: { weekStart: string, nights: number, coversPerNight: number | null }[] }[] }>('/api/capacity/area-trends')
+const { data: trendData } = await useFetch<{ asOfAreaDate: string | null, throughDate: string | null, excludedNights: { date: string, kind: string, note: string | null }[], byWeekday?: { dow: number, nights: number, avgCovers: number | null, recent4Nights: number, recent4AvgCovers: number | null }[], areaTrends: { areaId: number, areaName: string, capacity: number | null, recent4WeekCoversPerNight: number | null, prior4WeekCoversPerNight: number | null, points: { weekStart: string, nights: number, coversPerNight: number | null }[] }[] }>('/api/capacity/area-trends')
 
 // ---- weekly covers/night trend sparklines ----
 const TREND_W = 220
@@ -58,7 +58,8 @@ function trendTooltip(t: { key: string, points: { weekStart: string, nights: num
   return { text, leftPct: (x / TREND_W) * 100 }
 }
 const trendRows = computed(() => {
-  const trends = trendData.value?.areaTrends ?? []
+  // An area closed for the season (no capacity now, e.g. Outdoor Nov-Apr) is left out.
+  const trends = (trendData.value?.areaTrends ?? []).filter(t => t.capacity != null)
   return trends.map((t) => {
     const vals = t.points.map(p => p.coversPerNight).filter((v): v is number => v != null)
     // Scale to this area's own range (with a minimum span so noise in a
@@ -97,8 +98,8 @@ const trendRows = computed(() => {
     }
     return {
       change,
-      key: t.key,
-      areaName: t.areaName,
+      key: String(t.areaId),
+      areaName: areaLabel(t.areaName),
       points: t.points,
       capacity: t.capacity,
       capY: t.capacity != null ? y(t.capacity) : null,
@@ -152,27 +153,8 @@ function ratioStatus(actual: number | null | undefined, assumed: number | null |
 function fmtCoversPerNight(n: number | null | undefined): string {
   return n == null ? '—' : (Math.round(n * 10) / 10).toLocaleString()
 }
-// Actual vs. plan chip (2026-12-10): the same four statuses as before, always with a mark
-// (✓ at or above plan, ▼ below, ⚠ well short) so colour is never alone. `digits` = decimals
-// for a guests-a-night difference; 'money' = a dollar difference.
-function vsPlan(actual: number | null | undefined, planned: number | null | undefined, digits: number | 'money') {
-  const status = ratioStatus(actual, planned)
-  if (!status || actual == null || planned == null) return null
-  const mark = status === 'good' ? '✓' : status === 'critical' ? '⚠' : '▼'
-  const delta = actual - planned
-  const sign = delta >= 0 ? '+' : '−'
-  const scale = Math.pow(10, digits === 'money' ? 2 : digits)
-  const size = digits === 'money'
-    ? `$${Math.abs(delta).toFixed(2)}`
-    : (Math.round(Math.abs(delta) * scale) / scale).toLocaleString()
-  if (Math.round(Math.abs(delta) * scale) === 0) return { status, text: `${mark} on plan` }
-  return { status, text: `${mark} ${sign}${size}` }
-}
 function perNight(covers: number | null | undefined, nights: number | null | undefined): number | null {
   return covers == null || !nights ? null : covers / nights
-}
-function fmtWhole(n: number | null | undefined): string {
-  return n == null ? '—' : Math.round(n).toLocaleString()
 }
 
 const periods = computed(() => paceData.value?.periods ?? null)
@@ -182,25 +164,61 @@ const months = computed(() => paceData.value?.months ?? [])
 const selectedMonth = ref<number | null>(null)
 watch(() => paceData.value?.asOfMonth, (m) => { if (m != null && selectedMonth.value === null) selectedMonth.value = m }, { immediate: true })
 const selectedMonthData = computed(() => months.value.find(m => m.month === selectedMonth.value) ?? null)
-// Guests a night: actual over the nights so far, planned over the whole month (a rate, so a partial
-// month compares fairly).
-const monthGuests = computed(() => {
-  const m = selectedMonthData.value
+// ---- The two cards and the Recent table (2026-12-10, Kit) ----
+// Actuals are regular nights only (no buyouts, events or closures; server/utils/regular-nights.ts).
+// Guests a night leads with the whole restaurant; spend per guest leads with the Dining Room, since
+// the whole-restaurant figure is pulled up by Chef's Counter's prix fixe. An area closed for the
+// season with no guests (Outdoor Nov-Apr) is left out.
+type RegularArea = { areaId: number, areaName: string, open: boolean, plannedCoversPerNight: number | null, plannedPerCover: number, nights: number, coversPerNight: number | null, spendPerGuest: number | null }
+type CardPeriod = {
+  assumed: { expectedCovers: number, operatingDays: number },
+  regular: { coversPerNight: number | null, spendPerGuest: number | null, areas: RegularArea[] } | null
+}
+const isCounter = (name: string) => /^chef/i.test(name)
+const isDining = (name: string) => /^dining/i.test(name)
+function shownAreas(p: CardPeriod): RegularArea[] {
+  return (p.regular?.areas ?? []).filter(a => a.open || a.nights > 0)
+}
+function plannedGuests(p: CardPeriod): number | null {
+  return perNight(p.assumed.expectedCovers, p.assumed.operatingDays)
+}
+function guestsCard(p: CardPeriod) {
   return {
-    actual: perNight(m?.actual?.covers, m?.actual?.operatingDays),
-    planned: perNight(m?.assumed.expectedCovers, m?.assumed.operatingDays)
+    headline: { key: 'all', label: 'Whole restaurant', actual: p.regular?.coversPerNight ?? null, planned: plannedGuests(p) },
+    rows: shownAreas(p).map(a => ({ key: String(a.areaId), label: areaLabel(a.areaName), actual: a.coversPerNight, planned: a.plannedCoversPerNight }))
   }
+}
+function diningSpend(p: CardPeriod) {
+  const d = shownAreas(p).find(a => isDining(a.areaName))
+  return d ? { key: String(d.areaId), label: areaLabel(d.areaName), actual: d.spendPerGuest, planned: d.plannedPerCover } : null
+}
+function spendCard(p: CardPeriod) {
+  const others = shownAreas(p).filter(a => !isDining(a.areaName))
+    .sort((x, y) => Number(isCounter(x.areaName)) - Number(isCounter(y.areaName)))
+  return {
+    headline: diningSpend(p),
+    rows: others.map(a => ({ key: String(a.areaId), label: areaLabel(a.areaName), note: isCounter(a.areaName) ? 'prix fixe' : undefined, actual: a.spendPerGuest, planned: a.plannedPerCover }))
+  }
+}
+const monthCards = computed(() => {
+  const m = selectedMonthData.value
+  if (!m?.regular?.nights) return null
+  return { guests: guestsCard(m), spend: spendCard(m) }
 })
-// Area groups (Bar & Salon together); a group closed all month with no guests (Outdoor in winter) is left out.
-const monthGroups = computed(() => (selectedMonthData.value?.groupBreakdown ?? [])
-  .filter(g => g.actualNights > 0 || (g.plannedCoversPerNight ?? 0) > 0))
+const KIND_LABEL: Record<string, string> = { buyout: 'buyout', event: 'event', offsite: 'off-site', closed: 'closed', catering: 'catering' }
+function leftOutText(list: { date: string, kind: string }[]): string {
+  return list.map(n => `${fmtDate(n.date)} (${KIND_LABEL[n.kind] ?? n.kind})`).join(', ')
+}
+function leftOutTitle(list: { date: string, kind: string, note: string | null }[]): string {
+  return list.map(n => `${fmtDate(n.date)} ${n.note ?? KIND_LABEL[n.kind] ?? n.kind}`).join('; ')
+}
 const recentRows = computed(() => {
   const p = periods.value
   if (!p) return []
   return [
     { label: 'Last week', range: rangeLabel(p.lastWeek), p: p.lastWeek },
     { label: 'Last month', range: MONTH_NAMES[p.lastMonth.month - 1] ?? '', p: p.lastMonth }
-  ]
+  ].map(r => ({ ...r, guests: guestsCard(r.p).headline, spend: diningSpend(r.p), leftOut: r.p.regular?.leftOut ?? [] }))
 })
 
 // ---- Guests by night of the week: bars scaled to the busiest night ----
@@ -763,7 +781,7 @@ async function save() {
         </div>
         <template v-else>
           <!-- 1. The month, current month first (2026-12-10, Kit): guests a night and spend per guest
-               vs. the plan, then the same two by area group (Bar & Salon together). -->
+               as two cards, each area labelled, regular nights only. -->
           <section>
             <div class="section-head">
               <div class="section-label">{{ selectedMonthData ? MONTH_NAMES[selectedMonthData.month - 1] : '' }} {{ paceData.asOfYear }}{{ selectedMonthData?.isCurrent ? ' so far' : '' }}</div>
@@ -779,59 +797,23 @@ async function save() {
               >{{ name }}</button>
             </div>
 
-            <div v-if="selectedMonthData" class="assumption-card month-card" :class="{ anchor: selectedMonthData.isCurrent }">
-              <template v-if="selectedMonthData.actual?.covers">
-                <div class="metric-grid">
-                  <div class="metric primary">
-                    <div class="metric-top">
-                      <span class="metric-label">Guests a night</span>
-                      <span v-if="vsPlan(monthGuests.actual, monthGuests.planned, 0)" :class="['chip', vsPlan(monthGuests.actual, monthGuests.planned, 0)!.status]">{{ vsPlan(monthGuests.actual, monthGuests.planned, 0)!.text }}</span>
-                    </div>
-                    <div class="metric-figure">{{ fmtWhole(monthGuests.actual) }}</div>
-                    <div class="metric-sub">vs. {{ fmtWhole(monthGuests.planned) }} planned</div>
-                  </div>
-                  <div class="metric primary">
-                    <div class="metric-top">
-                      <span class="metric-label">Spend per guest</span>
-                      <span v-if="vsPlan(selectedMonthData.actual.actualAvgCheck, selectedMonthData.assumed.assumedAvgCheck, 'money')" :class="['chip', vsPlan(selectedMonthData.actual.actualAvgCheck, selectedMonthData.assumed.assumedAvgCheck, 'money')!.status]">{{ vsPlan(selectedMonthData.actual.actualAvgCheck, selectedMonthData.assumed.assumedAvgCheck, 'money')!.text }}</span>
-                    </div>
-                    <div class="metric-figure">{{ fmtMoney(selectedMonthData.actual.actualAvgCheck) }}</div>
-                    <div class="metric-sub">vs. {{ fmtMoney(selectedMonthData.assumed.assumedAvgCheck) }} planned</div>
-                  </div>
-                </div>
-
-                <div class="group-scroll">
-                <table class="group-table">
-                  <caption>Guests a night and spend per guest by area, actual vs. plan</caption>
-                  <thead>
-                    <tr><th scope="col">Area</th><th scope="col">Guests a night</th><th scope="col">Spend per guest</th></tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="g in monthGroups" :key="g.key">
-                      <th scope="row">{{ g.label }}</th>
-                      <td>
-                        <span class="cell-figure">{{ fmtCoversPerNight(g.actualCoversPerNight) }}</span>
-                        <span v-if="vsPlan(g.actualCoversPerNight, g.plannedCoversPerNight, 1)" :class="['chip', vsPlan(g.actualCoversPerNight, g.plannedCoversPerNight, 1)!.status]">{{ vsPlan(g.actualCoversPerNight, g.plannedCoversPerNight, 1)!.text }}</span>
-                        <span class="cell-sub">vs. {{ fmtCoversPerNight(g.plannedCoversPerNight) }}</span>
-                      </td>
-                      <td>
-                        <span class="cell-figure">{{ fmtMoney(g.actualPerCover) }}</span>
-                        <span v-if="vsPlan(g.actualPerCover, g.plannedPerCover, 'money')" :class="['chip', vsPlan(g.actualPerCover, g.plannedPerCover, 'money')!.status]">{{ vsPlan(g.actualPerCover, g.plannedPerCover, 'money')!.text }}</span>
-                        <span class="cell-sub">vs. {{ fmtMoney(g.plannedPerCover) }}</span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-                </div>
-
-                <div class="caption">
-                  {{ fmtCovers(selectedMonthData.actual.covers) }} guests &middot; {{ fmtMoneyRound(selectedMonthData.actual.revenue) }} dine-in sales &middot;
-                  {{ selectedMonthData.actual.operatingDays }} night{{ selectedMonthData.actual.operatingDays === 1 ? '' : 's' }}<template v-if="selectedMonthData.isCurrent && selectedMonthData.actual.throughDate"> through {{ fmtDate(selectedMonthData.actual.throughDate) }}</template>
-                </div>
-              </template>
-              <div v-else class="quiet-note">
-                Planned: {{ fmtWhole(monthGuests.planned) }} guests a night at {{ fmtMoney(selectedMonthData.assumed.assumedAvgCheck) }} a guest, {{ fmtMoneyRound(selectedMonthData.assumed.expectedRevenue) }} dine-in sales over {{ selectedMonthData.assumed.operatingDays }} nights.
+            <template v-if="selectedMonthData && monthCards">
+              <div class="card-pair">
+                <VsPlanCard title="Guests a night" kind="covers" :live="selectedMonthData.isCurrent"
+                            :headline="monthCards.guests.headline" :rows="monthCards.guests.rows" />
+                <VsPlanCard title="Spend per guest" kind="money" :live="selectedMonthData.isCurrent"
+                            :headline="monthCards.spend.headline" :rows="monthCards.spend.rows" />
               </div>
+              <div class="month-foot">
+                {{ fmtCovers(selectedMonthData.regular!.covers) }} guests over {{ selectedMonthData.regular!.nights }} regular night{{ selectedMonthData.regular!.nights === 1 ? '' : 's' }}<template v-if="selectedMonthData.isCurrent"> through {{ fmtDate(selectedMonthData.regular!.throughDate) }}</template>.
+                <span v-if="selectedMonthData.regular!.leftOut.length" class="hover-note" :title="leftOutTitle(selectedMonthData.regular!.leftOut)">Left out: {{ leftOutText(selectedMonthData.regular!.leftOut) }}.</span>
+              </div>
+              <div class="plan-key" aria-label="What the colours mean">
+                <span v-for="k in PLAN_KEY" :key="k.status" :class="['chip', k.status]">{{ k.text }}</span>
+              </div>
+            </template>
+            <div v-else-if="selectedMonthData" class="drill-card quiet-note">
+              Planned: {{ fmtPlanValue(perNight(selectedMonthData.assumed.expectedCovers, selectedMonthData.assumed.operatingDays), 'covers') }} guests a night at {{ fmtMoney(selectedMonthData.assumed.assumedAvgCheck) }} a guest over {{ selectedMonthData.assumed.operatingDays }} nights.
             </div>
           </section>
 
@@ -842,26 +824,33 @@ async function save() {
             </div>
             <div class="pl-table-card">
               <table class="pl-table recent-table">
-                <caption>Last week and last month: guests a night and spend per guest vs. plan</caption>
+                <caption>Last week and last month: whole-restaurant guests a night and Dining Room spend per guest vs. plan</caption>
                 <thead>
-                  <tr><th scope="col">Period</th><th scope="col">Guests a night</th><th scope="col">Spend per guest</th></tr>
+                  <tr>
+                    <th scope="col">Period</th>
+                    <th scope="col">Guests a night<br><small>whole restaurant</small></th>
+                    <th scope="col">Spend per guest<br><small>Dining Room</small></th>
+                  </tr>
                 </thead>
                 <tbody>
                   <tr v-for="r in recentRows" :key="r.label">
-                    <th scope="row">{{ r.label }} <span class="row-sub">{{ r.range }}</span></th>
-                    <template v-if="r.p.actual?.covers">
-                      <td>
-                        <span class="cell-figure">{{ fmtWhole(perNight(r.p.actual.covers, r.p.actual.operatingDays)) }}</span>
-                        <span v-if="vsPlan(perNight(r.p.actual.covers, r.p.actual.operatingDays), perNight(r.p.assumed.expectedCovers, r.p.assumed.operatingDays), 0)" :class="['chip', vsPlan(perNight(r.p.actual.covers, r.p.actual.operatingDays), perNight(r.p.assumed.expectedCovers, r.p.assumed.operatingDays), 0)!.status]">{{ vsPlan(perNight(r.p.actual.covers, r.p.actual.operatingDays), perNight(r.p.assumed.expectedCovers, r.p.assumed.operatingDays), 0)!.text }}</span>
-                        <span class="cell-sub">vs. {{ fmtWhole(perNight(r.p.assumed.expectedCovers, r.p.assumed.operatingDays)) }}</span>
-                      </td>
-                      <td>
-                        <span class="cell-figure">{{ fmtMoney(r.p.actual.actualAvgCheck) }}</span>
-                        <span v-if="vsPlan(r.p.actual.actualAvgCheck, r.p.assumed.assumedAvgCheck, 'money')" :class="['chip', vsPlan(r.p.actual.actualAvgCheck, r.p.assumed.assumedAvgCheck, 'money')!.status]">{{ vsPlan(r.p.actual.actualAvgCheck, r.p.assumed.assumedAvgCheck, 'money')!.text }}</span>
-                        <span class="cell-sub">vs. {{ fmtMoney(r.p.assumed.assumedAvgCheck) }}</span>
-                      </td>
-                    </template>
-                    <td v-else colspan="2" class="quiet-note">No data yet.</td>
+                    <th scope="row">
+                      {{ r.label }} <span class="row-sub">{{ r.range }}</span>
+                      <span v-if="r.leftOut.length" class="row-sub hover-note" :title="leftOutTitle(r.leftOut)">{{ r.leftOut.length }} special night{{ r.leftOut.length === 1 ? '' : 's' }} left out</span>
+                    </th>
+                    <td>
+                      <span class="cell-figure">{{ fmtPlanValue(r.guests.actual, 'covers') }}</span>
+                      <span v-if="vsPlan(r.guests.actual, r.guests.planned, 'covers')" :class="['chip', vsPlan(r.guests.actual, r.guests.planned, 'covers')!.status]">{{ vsPlan(r.guests.actual, r.guests.planned, 'covers')!.text }}</span>
+                      <span class="cell-sub">plan {{ fmtPlanValue(r.guests.planned, 'covers') }}</span>
+                    </td>
+                    <td>
+                      <template v-if="r.spend">
+                        <span class="cell-figure">{{ fmtPlanValue(r.spend.actual, 'money') }}</span>
+                        <span v-if="vsPlan(r.spend.actual, r.spend.planned, 'money')" :class="['chip', vsPlan(r.spend.actual, r.spend.planned, 'money')!.status]">{{ vsPlan(r.spend.actual, r.spend.planned, 'money')!.text }}</span>
+                        <span class="cell-sub">plan {{ fmtPlanValue(r.spend.planned, 'money') }}</span>
+                      </template>
+                      <template v-else>—</template>
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -1258,15 +1247,13 @@ async function save() {
 }
 .month-tab.active { background: var(--accent-wash); color: var(--accent-text); border-color: transparent; }
 
-/* ---------- area groups inside the month card, and the Recent table ----------
-   Each cell: the figure, its vs-plan chip (mark + difference), then the plan in grey. */
-.group-scroll { overflow-x: auto; }
-.group-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-.group-table caption { display: none; }
-.group-table th, .group-table td { padding: 9px 10px; text-align: left; white-space: nowrap; }
-.group-table thead th { font-size: 11px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink-3); border-bottom: 1px solid var(--hair); }
-.group-table tbody th { font-weight: 600; color: var(--ink); }
-.group-table tbody tr + tr { border-top: 1px solid var(--hair); }
+/* ---------- the two month cards (VsPlanCard) and the colour key ---------- */
+.card-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; align-items: start; }
+.month-foot { font-size: 12px; color: var(--ink-3); margin-top: 10px; }
+.plan-key { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+
+/* ---------- Recent table ----------
+   Each cell: the figure, its vs-plan chip, then the plan in grey. */
 .cell-figure { font-weight: 700; color: var(--ink); margin-right: 8px; }
 .cell-sub { font-size: 11px; color: var(--ink-3); margin-left: 8px; }
 .row-sub { display: block; font-size: 11px; font-weight: 400; color: var(--ink-3); }
@@ -1302,13 +1289,15 @@ table.pl-table.recent-table { min-width: 0; }
   gap: 10px;
 }
 
+@media (max-width: 900px) {
+  .card-pair { grid-template-columns: 1fr; }
+}
 @media (max-width: 600px) {
   .metric-grid { grid-template-columns: 1fr; }
   /* Phones: figure and chip on one line, the plan under them; area names may wrap. */
-  .group-table th, .group-table td, .recent-table th, .recent-table td { padding: 8px 6px; white-space: normal; }
-  .group-table .cell-figure, .recent-table .cell-figure { margin-right: 4px; }
-  .group-table .chip, .recent-table .chip { white-space: nowrap; }
-  .group-table .cell-sub, .recent-table .cell-sub { display: block; margin-left: 0; }
+  .recent-table th, .recent-table td { padding: 8px 6px; white-space: normal; }
+  .recent-table .cell-figure { margin-right: 4px; }
+  .recent-table .cell-sub { display: block; margin-left: 0; }
   .dow-chart { width: 40%; }
 }
 

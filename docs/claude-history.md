@@ -7299,3 +7299,29 @@ new `shared/utils/area-groups.ts`):
   continuity that isn't there.
 - Not checked against production data: local data ends Jul 31 (daily_line_items) / Nov 4 (area metrics). Bar's high spend per guest in
   December ($139 vs. $62 plan) may be low bar guest counts (walk-ins without a guest count); grouping with Salon softens but doesn't fix it.
+
+## 2026-12-10 (later): Covers & Spend, second pass
+
+After the first pass went live Kit found the combined month card hard to read. Changes:
+- **Two cards** (`app/components/VsPlanCard.vue`): Guests a night (headline: whole restaurant) and Spend per guest (headline:
+  Dining Room). Each has an Area / Actual / Plan / vs. plan table. The whole-restaurant spend ($114.90 on Dec 9) was dropped as a
+  headline: it is QBO dine-in sales over all guests, pulled up by Chef's Counter's prix fixe (7.7 guests a night at ~$234), so it
+  says little about the floor. Chef's Counter is listed last as "prix fixe".
+- **Bar and Salon separate again**; `shared/utils/area-groups.ts` removed (the trend is per area again).
+- **Regular nights only** for every actual on the page: `server/utils/regular-nights.ts` (moved out of `area-trends.get.ts`,
+  behaviour unchanged, verified: same weekday averages and per-area 4-week figures locally). A buyout's guests are mostly not
+  counted as covers (orders over 50 guests are ignored) while its sales count, so last week (Nov 30–Dec 6) read 75 guests a night and
+  a high spend. `/api/capacity` adds `regular` (nights, covers, revenue, guests a night, spend per guest, left-out nights, and per area:
+  open this month, planned guests a night and spend, actuals) to each period and month; `actual` is unchanged (fill % still uses it).
+  Months' `areaBreakdown` was dropped from the payload (nothing read it). Also drops nights under 15 guests, so Mass Ave months read
+  higher than before (Jan 2026 43 vs. 32 guests a night): the old figure divided by every planned Tue–Sun night.
+- **Chips in words** (`app/utils/vsPlan.ts`): "8 below plan" / "$2.12 above plan" (just "8 below" inside a table under a
+  "vs. plan" heading), plus a one-line colour key under the cards, for people Kit shares the page with.
+- **Outdoor hidden Nov–Apr**: an area with no seats that month and no guests is left out of the cards; the trend hides an area with
+  no capacity now.
+- Not seen with real special nights locally (none in the local data's range); the left-out rule is the trend's, already in production.
+
+
+## 2026-12-10: Loan reserve "short" on Summary was a double count
+
+Summary said the reserve was $1.1K short of the $61.7K Dec 20 payment after Kit's Dec 9 transfer ($4,936.25, balance $64,543.79). Cause: the SBA payment is wired to Eastern Bank a few days before the 12th (register: Nov 9 for 11/12, Dec 7 for 12/12), so the register balance already excludes it, but `reserveProgress` (`server/api/cashflow.get.ts`) also subtracted the Dec 12 `loan_schedule` row. Fix: `rowsNotYetWithdrawn` drops a reserve-funded row when a same-amount register withdrawal (one transfer settles one row) falls 0-10 days before its due date; every projection inside `reserveProgress` (catch-up shortfall, sustainability, year-end sim) uses the remaining draws. Production numbers after the fix: 64,543.79 + 5,000 (Dec 14) - 2,750.31 (Jones) = 66,793.48, $5,100 ahead of the target. Kit's $4,936.25 was sized as target + Jones + $100 with the SBA already out, which matches. Not deployed when written.
