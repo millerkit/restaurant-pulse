@@ -29,6 +29,7 @@ import { computeWeeklyRevenueTargets, WEEKDAYS } from './weekly-targets'
 import { loadPlannedNights, type SpecialNight } from './special-nights'
 import { computeBookingPace } from './booking-pace'
 import { computeRevenueProjection } from './revenue-projection'
+import { areaOpenChecker, loadAreaNights, type RegularNightArea } from './regular-nights'
 
 type Db = Database.Database
 export type Tone = 'good' | 'neutral' | 'concern'
@@ -36,7 +37,8 @@ type SectionKey = 'thisweek' | 'nextweek' | 'week' | 'month' | 'lastmonth' | 'ca
 
 // A key number shown as a tile (2026-12-04, Kit: "more attractive, concise, readable"). A fact
 // with a stat is shown as the tile instead of a sentence; tiles keep a fixed order (`order`).
-export type Stat = { label: string, value: string, note?: string, dir?: 'up' | 'down', order: number }
+// `areas` is an optional small by-area breakdown under the note (spend per guest, 2026-12-11; raw capacity_areas names).
+export type Stat = { label: string, value: string, note?: string, dir?: 'up' | 'down', order: number, areas?: { label: string, value: string }[] }
 export type StatOut = Omit<Stat, 'order'> & { tone: Tone }
 
 type Fact = {
@@ -245,6 +247,29 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
   }
   if (salesThrough && salesThrough < addDays(today, -3)) {
     notices.push(`Sales from QuickBooks are only synced through ${shortDate(salesThrough)}, so dollar figures are left out until they catch up.`)
+  }
+
+  // Spend per guest by area over the same regular nights as the week's tile (Kit, 2026-12-11: the tile is the
+  // whole restaurant, which Chef's Counter's prix fixe pulls up). Toast check revenue ÷ the area's guests, on
+  // nights the area was open (the Covers & Spend rule); an area with under 10 guests is left off.
+  const areaRows = db.prepare(`
+    SELECT id, name, capacity_nov_apr, capacity_may_oct, closed_dows, closed_from FROM capacity_areas ORDER BY id
+  `).all() as RegularNightArea[]
+  const spendByArea = (dates: string[]): { label: string, value: string }[] => {
+    if (!dates.length) return []
+    const from = dates[0]!, to = dates[dates.length - 1]!
+    const areaNights = loadAreaNights(db, from, to)
+    const areaOpen = areaOpenChecker(db, from, to)
+    return areaRows.flatMap((a) => {
+      let covers = 0, revenue = 0
+      for (const d of dates) {
+        if (!areaOpen(a, d)) continue
+        const r = areaNights.get(`${d}|${a.id}`)
+        covers += r?.covers ?? 0
+        revenue += r?.revenue ?? 0
+      }
+      return covers >= 10 ? [{ label: a.name, value: money(revenue / covers) }] : []
+    })
   }
 
   // ---- Shared night helpers for both week blocks ----
@@ -500,7 +525,8 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
       if (spendNights.length >= 3 && typical) {
         const spend = spendNights.reduce((s, n) => s + n.core!, 0) / spendNights.reduce((s, n) => s + n.covers!, 0)
         const chg = spend / typical - 1
-        const stat = (note: string, dir?: 'up' | 'down'): Stat => ({ label: 'Spend per guest', value: money(spend), note, dir, order: 3 })
+        const areas = spendByArea(spendNights.map(n => n.date))
+        const stat = (note: string, dir?: 'up' | 'down'): Stat => ({ label: 'Spend per guest, all areas', value: money(spend), note, dir, order: 3, areas })
         if (chg >= 0.04) facts.push({ id: 'spend', section: 'week', tone: 'good', weight: chg, roles: SALES, text: `Guests spent about ${money(spend)} each, up from a typical ${money(typical)}.`, headline: 'guests spent more per visit', stat: stat(`typical ${money(typical)}`, 'up') })
         else if (chg <= -0.04) facts.push({ id: 'spend', section: 'week', tone: 'concern', weight: -chg, roles: SALES, text: `Spend per guest eased to about ${money(spend)}, from a typical ${money(typical)}.`, headline: 'spend per guest dipped', salesSide: true, reason: 'lower spend per guest', stat: stat(`typical ${money(typical)}`, 'down'), calmStat: { dir: undefined } })
         else facts.push({ id: 'spend', section: 'week', tone: 'neutral', weight: 0, roles: SALES, text: `Spend per guest held steady at about ${money(spend)}.`, stat: stat(`typical ${money(typical)}`) })
@@ -562,7 +588,8 @@ export function buildHomeSummary(db: Db, role: Role, today: string, cash: CashIn
       if (spendNights.length >= 2 && typical) {
         const spend = spendNights.reduce((s, n) => s + n.core!, 0) / spendNights.reduce((s, n) => s + n.covers!, 0)
         const chg = spend / typical - 1
-        const stat = (note: string, dir?: 'up' | 'down'): Stat => ({ label: 'Spend per guest', value: money(spend), note, dir, order: 3 })
+        const areas = spendByArea(spendNights.map(n => n.date))
+        const stat = (note: string, dir?: 'up' | 'down'): Stat => ({ label: 'Spend per guest, all areas', value: money(spend), note, dir, order: 3, areas })
         if (chg >= 0.04) facts.push({ id: 'tw-spend', section: 'thisweek', tone: 'good', weight: chg, roles: SALES, text: `Guests are spending about ${money(spend)} each, up from a typical ${money(typical)}.`, headline: 'guests are spending more per visit', stat: stat(`typical ${money(typical)}`, 'up') })
         else if (chg <= -0.04) facts.push({ id: 'tw-spend', section: 'thisweek', tone: 'concern', weight: -chg, roles: SALES, text: `Spend per guest is about ${money(spend)}, below a typical ${money(typical)}.`, headline: 'spend per guest is down', salesSide: true, reason: 'lower spend per guest', stat: stat(`typical ${money(typical)}`, 'down'), calmStat: { dir: undefined } })
         else facts.push({ id: 'tw-spend', section: 'thisweek', tone: 'neutral', weight: 0, roles: SALES, text: `Spend per guest is about ${money(spend)}, near a typical ${money(typical)}.`, stat: stat(`typical ${money(typical)}`) })

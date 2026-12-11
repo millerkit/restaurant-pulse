@@ -146,6 +146,9 @@ async function saveNote() {
                     <span v-if="statMark(st)" class="stat-mark" aria-hidden="true">{{ statMark(st) }}</span>
                     <span class="sr-only">{{ TONE_MARK[st.tone].label }}: </span>{{ st.note }}
                   </span>
+                  <dl v-if="st.areas?.length" class="stat-rows" aria-label="By area">
+                    <div v-for="r in st.areas" :key="r.label"><dt>{{ areaLabel(r.label) }}</dt><dd>{{ r.value }}</dd></div>
+                  </dl>
                 </div>
               </div>
 
@@ -192,6 +195,9 @@ async function saveNote() {
                     <span v-if="statMark(st)" class="stat-mark" aria-hidden="true">{{ statMark(st) }}</span>
                     <span class="sr-only">{{ TONE_MARK[st.tone].label }}: </span>{{ st.note }}
                   </span>
+                  <dl v-if="st.areas?.length" class="stat-rows" aria-label="By area">
+                    <div v-for="r in st.areas" :key="r.label"><dt>{{ areaLabel(r.label) }}</dt><dd>{{ r.value }}</dd></div>
+                  </dl>
                 </div>
               </div>
 
@@ -309,6 +315,10 @@ async function saveNote() {
 .block.side .stats:last-child { margin-bottom: 0; }
 .items { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .stats + .items { margin-top: 0; }
+.stat-rows { margin: 6px 0 0; padding-top: 6px; border-top: 1px solid var(--hair); display: grid; gap: 2px; font-size: 12.5px; }
+.stat-rows div { display: flex; justify-content: space-between; gap: 12px; }
+.stat-rows dt { color: var(--ink-2); }
+.stat-rows dd { margin: 0; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .item { display: grid; grid-template-columns: 18px 1fr; gap: 6px; font-size: 15px; line-height: 1.5; color: var(--ink); }
 .items.compact .item { font-size: 14px; }
 .mark { font-weight: 700; text-align: center; }

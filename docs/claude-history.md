@@ -7418,3 +7418,9 @@ Typecheck: 234 errors, none new.
 
 - `nightsFor` (`server/utils/home-summary.ts`) checked "under 15 guests = closed" before "dated buyout/event", so a buyout whose guests mostly aren't counted (price rings into dine-in, event = 0) showed as Closed once synced (Thu Dec 10, BRG buyout). A dated buyout/event now wins.
 - Future-week panel on Summary carries one line: projected estimates, the usual weekday night adjusted for the booking pace (`.estimate-note`, `app/pages/index.vue`).
+
+## 2026-12-11 — Summary: spend per guest tile says "all areas" and lists each area
+
+- Kit asked whether last week's "Spend per guest" tile on Summary covered every area. It did: QBO core dine-in sales ÷ all Toast guests on the week's ordinary nights, so Chef's Counter's prix fixe pulls it up (the reason Covers & Spend leads spend with the Dining Room).
+- The tile (last week and this week so far) is now labelled "Spend per guest, all areas" and keeps that figure and its "typical" note, with a small by-area list under it: each area's Toast check revenue ÷ its guests over the same nights, counting only nights the area was open (`areaOpenChecker`, the Covers & Spend rule); an area with under 10 guests is left off (Outdoor in winter). `spendByArea` in `server/utils/home-summary.ts`, `Stat.areas`, rendered as `.stat-rows` in `app/pages/index.vue` with `areaLabel` for display names.
+- The area figures are Toast check revenue, the whole-restaurant figure is QBO, so they don't reconcile exactly; same as Covers & Spend. Verified locally at `/?asOf=2026-07-27` (Jul 21–26: all areas $104; Dining Room $88, Bar $56, Salon $32, Chef's Counter $234, Outdoor $77).
