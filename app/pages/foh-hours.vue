@@ -1,19 +1,22 @@
 <script setup lang="ts">
-// Weekly trend charts (guests per FOH hour, team sales per hour, average turn; Chart or Table) at the top, then
-// server productivity (Toast's Employee productivity figures; sortable, default sales per hour) on top, then FOH
-// hours for a Mon–Sun week from Toast time entries: hours per person per day, grouped Floor / Bar / Concierge
-// (managers are left out).
+// Three views: Hours (default) = FOH hours for a Mon–Sun week from Toast time entries, per person per day, grouped
+// Floor / Bar / Concierge (managers are left out); Productivity = Toast's Employee productivity figures in separate
+// Floor and Bar tables, listed by name (sortable by clicking a column); Trends = weekly guests per FOH hour, team sales
+// per hour and average turn (Chart or Table). Kit, 2026-12-11: these are raw Toast figures, shown as context, never
+// as a ranking or a target, so nothing opens sorted by a figure and each view carries a one-line note
+// (shared/utils/foh-notes.ts). Guests per FOH hour is labelled a staffing measure and has no trend line.
 // For the GM and the Floor Manager; both see the sales dollars (Kit's call, 2026-11-17).
 // "Download report" gives a standalone HTML file to send. Data: server/utils/foh-hours-report.ts.
 // Same layout as the BOH report on Kitchen Hours (app/components/BohHoursReport.vue).
 import site from '~/config/site.json'
 import type { FohHoursReport, FohProductivityRow, FohTrendPoint } from '../../server/utils/foh-hours-report'
+import { FOH_PRODUCTIVITY_NOTE, FOH_TRENDS_NOTE } from '#shared/utils/foh-notes'
 
 useHead({ title: `${site.restaurantName} — FOH Hours & Productivity` })
 
-// Three views, kept in the URL (?show=): Productivity (default), Hours, Trends. The week picker applies to the first two.
-const tabs = [{ key: 'productivity', label: 'Productivity' }, { key: 'hours', label: 'Hours' }, { key: 'trends', label: 'Trends' }] as const
-const tab = usePageTab(tabs.map(t => t.key), 'productivity')
+// Three views, kept in the URL (?show=): Hours (default), Productivity, Trends. The week picker applies to the first two.
+const tabs = [{ key: 'hours', label: 'Hours' }, { key: 'productivity', label: 'Productivity' }, { key: 'trends', label: 'Trends' }] as const
+const tab = usePageTab(tabs.map(t => t.key), 'hours')
 
 const week = ref<string | null>(null)
 const query = computed(() => (week.value ? { week: week.value } : {}))
@@ -50,7 +53,8 @@ const chartTurn = computed(() => trendPoints.value.map(p => ({
 
 const fmtH = (n: number) => (n === 0 ? '–' : n.toFixed(1))
 const fmtMoney = (n: number | null) => (n === null ? '–' : `$${Math.round(n).toLocaleString('en-US')}`)
-const fmtTurn = (m: number | null) => (m === null || m <= 0 ? '–' : m >= 60 ? `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}m` : `${Math.round(m)}m`)
+// Rounded to whole minutes first, so 119.6 minutes reads 2h 00m, not 1h 60m.
+const fmtTurn = (m: number | null) => { if (m === null || m <= 0) return '–'; const r = Math.round(m); return r >= 60 ? `${Math.floor(r / 60)}h ${String(r % 60).padStart(2, '0')}m` : `${r}m` }
 const fmtPct = (n: number | null) => (n === null ? '–' : `${n.toFixed(1)}%`)
 const fmtDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 
@@ -61,8 +65,9 @@ const prodCols: { key: SortKey, label: string }[] = [
   { key: 'netSales', label: 'Net sales' }, { key: 'perGuest', label: 'Per guest' }, { key: 'avgOrder', label: 'Avg order' },
   { key: 'perHour', label: 'Sales / hr' }, { key: 'turnMinutes', label: 'Avg turn' }, { key: 'tipPct', label: 'Non-cash tips' }, { key: 'voids', label: 'Voids' }
 ]
-const sortKey = ref<SortKey>('perHour')
-const sortDir = ref<'asc' | 'desc'>('desc')
+// Opens A to Z by name, never ranked by a figure (Kit, 2026-12-11).
+const sortKey = ref<SortKey>('name')
+const sortDir = ref<'asc' | 'desc'>('asc')
 function setSort(k: SortKey) {
   if (sortKey.value === k) sortDir.value = sortDir.value === 'desc' ? 'asc' : 'desc'
   else { sortKey.value = k; sortDir.value = k === 'name' ? 'asc' : 'desc' }
@@ -79,7 +84,14 @@ function sortRows(rows: FohProductivityRow[]) {
     return (typeof av === 'string' ? av.localeCompare(String(bv)) : Number(av) - Number(bv)) * dir
   })
 }
-const mainRows = computed(() => sortRows(data.value?.productivity.rows ?? []))
+// Floor and Bar in separate tables, so a bartender's figures are never read against a server's.
+const prodGroups = computed(() => {
+  const p = data.value?.productivity
+  if (!p) return []
+  return ([['floor', 'Floor'], ['bar', 'Bar']] as const)
+    .map(([key, label]) => ({ key, label, rows: sortRows(p.rows.filter(r => r.group === key)), total: p.groupTotals[key] }))
+    .filter(g => g.rows.length > 0)
+})
 const counterRows = computed(() => sortRows(data.value?.productivity.counterRows ?? []))
 function cell(r: FohProductivityRow, k: SortKey): string {
   switch (k) {
@@ -137,19 +149,19 @@ const downloadHref = computed(() => `/api/foh-hours/report${data.value ? `?week=
     <section v-if="tab === 'trends' && trendPoints.length" class="trends">
       <div class="section-head">
         <div class="section-label">Weekly trends</div>
-        <div class="section-note">Complete weeks, normal-service nights only (closed days, buyouts and low-order nights are left out). Dashed line = trend.</div>
+        <div class="section-note">{{ FOH_TRENDS_NOTE }}</div>
       </div>
       <div class="controls">
-        <span class="quiet">Last {{ trendPoints.length }} complete weeks</span>
+        <span class="quiet">Last {{ trendPoints.length }} complete weeks · normal-service nights only</span>
         <div class="view-switch" role="group" aria-label="Chart or table">
           <button type="button" :class="{ active: trendView === 'chart' }" :aria-pressed="trendView === 'chart'" @click="trendView = 'chart'">Chart</button>
           <button type="button" :class="{ active: trendView === 'table' }" :aria-pressed="trendView === 'table'" @click="trendView = 'table'">Table</button>
         </div>
       </div>
       <template v-if="trendView === 'chart'">
-        <div class="chart-title">Guests per FOH hour <span class="trend-note">(dashed line = trend)</span></div>
+        <div class="chart-title">Staffing: guests per FOH hour <span class="trend-note">(how busy we were for the hours staffed)</span></div>
         <div class="table-card chart-card">
-          <WeeklyTrendChart v-if="withValue('guestsPerHour') > 0" :points="chartGph" format="ratio" label="Guests per FOH hour" />
+          <WeeklyTrendChart v-if="withValue('guestsPerHour') > 0" :points="chartGph" format="ratio" label="Guests per FOH hour" :trend-line="false" />
           <div v-else class="quiet pad">No weeks with enough normal nights yet.</div>
         </div>
         <div class="chart-title">Team sales per hour (servers and bartenders) <span class="trend-note">(dashed line = trend)</span></div>
@@ -172,7 +184,7 @@ const downloadHref = computed(() => `/api/foh-hours/report${data.value ? `?week=
               <th scope="col">Normal nights</th>
               <th scope="col">Guests</th>
               <th scope="col">FOH hours</th>
-              <th scope="col">Guests / FOH hr</th>
+              <th scope="col">Guests / FOH hr (staffing)</th>
               <th scope="col">Net sales</th>
               <th scope="col">Server hours</th>
               <th scope="col">Sales / hr</th>
@@ -216,42 +228,47 @@ const downloadHref = computed(() => `/api/foh-hours/report${data.value ? `?week=
       <template v-if="tab === 'productivity'">
       <div class="section-head">
         <div class="section-label">Server productivity</div>
-        <div class="section-note">Toast's Employee productivity figures for the week. Click a column to sort.</div>
+        <div class="section-note">{{ FOH_PRODUCTIVITY_NOTE }}</div>
       </div>
       <div v-if="!data.productivity.available" class="note-card">
         <span class="chip warning">Not synced for this week</span>
         <span class="quiet">Sales per server fill in nightly; earlier weeks need the history backfill (see CLAUDE.md, FOH Hours).</span>
       </div>
       <template v-else>
-        <div class="table-card">
-          <table class="hours-table prod-table">
-            <caption>Server productivity for the week</caption>
-            <thead>
-              <tr>
-                <th v-for="c in prodCols" :key="c.key" scope="col" :aria-sort="ariaSort(c.key)">
-                  <button type="button" class="sort-btn" :class="{ active: sortKey === c.key }" @click="setSort(c.key)">
-                    {{ c.label }}<span class="arrow" aria-hidden="true">{{ sortKey === c.key ? (sortDir === 'asc' ? '▲' : '▼') : '' }}</span>
-                  </button>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-if="!mainRows.length"><td :colspan="prodCols.length" class="muted">No server or bartender sales on normal-service nights this week.</td></tr>
-              <tr v-for="r in mainRows" :key="r.guid">
-                <th scope="row">
-                  {{ r.name }}
-                  <span v-if="r.isStation" class="job">Shared login</span>
-                </th>
-                <td v-for="c in prodCols.slice(1)" :key="c.key" :class="{ total: c.key === 'perHour' }">{{ cell(r, c.key) }}</td>
-              </tr>
-            </tbody>
-            <tfoot v-if="data.productivity.total">
-              <tr>
-                <th scope="row">{{ data.productivity.total.name }}</th>
-                <td v-for="c in prodCols.slice(1)" :key="c.key" :class="{ total: c.key === 'perHour' }">{{ cell(data.productivity.total, c.key) }}</td>
-              </tr>
-            </tfoot>
-          </table>
+        <div v-if="!prodGroups.length" class="note-card">
+          <span class="quiet">No server or bartender sales on normal-service nights this week.</span>
+        </div>
+        <div v-for="g in prodGroups" :key="g.key" class="prod-block">
+          <div class="chart-title">{{ g.label }}</div>
+          <div class="table-card">
+            <table class="hours-table prod-table">
+              <caption>{{ g.label }} sales by person for the week</caption>
+              <thead>
+                <tr>
+                  <th v-for="c in prodCols" :key="c.key" scope="col" :aria-sort="ariaSort(c.key)">
+                    <button type="button" class="sort-btn" :class="{ active: sortKey === c.key }" @click="setSort(c.key)">
+                      {{ c.label }}<span class="arrow" aria-hidden="true">{{ sortKey === c.key ? (sortDir === 'asc' ? '▲' : '▼') : '' }}</span>
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in g.rows" :key="r.guid">
+                  <th scope="row">
+                    {{ r.name }}
+                    <span v-if="r.isStation" class="job">Shared login</span>
+                  </th>
+                  <td v-for="c in prodCols.slice(1)" :key="c.key">{{ cell(r, c.key) }}</td>
+                </tr>
+              </tbody>
+              <tfoot v-if="g.total">
+                <tr>
+                  <th scope="row">{{ g.total.name }}</th>
+                  <td v-for="c in prodCols.slice(1)" :key="c.key">{{ cell(g.total, c.key) }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
         </div>
 
         <div v-if="counterRows.length" class="counter-block">
@@ -271,14 +288,15 @@ const downloadHref = computed(() => `/api/foh-hours/report${data.value ? `?week=
               <tbody>
                 <tr v-for="r in counterRows" :key="r.guid">
                   <th scope="row">{{ r.name }}</th>
-                  <td v-for="c in prodCols.slice(1)" :key="c.key" :class="{ total: c.key === 'perHour' }">{{ cell(r, c.key) }}</td>
+                  <td v-for="c in prodCols.slice(1)" :key="c.key">{{ cell(r, c.key) }}</td>
                 </tr>
               </tbody>
             </table>
           </div>
         </div>
         <p class="foot">
-          Servers and bartenders only (Server, Bartender, Lead Bartender) with at least {{ data.thresholds.minServerOrders }} orders in the week; the team total covers the rows shown. Net sales are after discounts, before tax and tip, for the orders the person rang,
+          Servers and bartenders only (Server, Bartender, Lead Bartender) with at least {{ data.thresholds.minServerOrders }} orders in the week; each total covers the rows above it.
+          Bar = the shared bar login and anyone who worked at least half their hours as a bartender. Net sales are after discounts, before tax and tip, for the orders the person rang,
           <strong>leaving out Chef's Counter orders</strong>, which are listed apart: the prix fixe includes the gratuity (so tips are left blank there) and one counter night would swamp everyone's
           sales. Hours are clocked on those jobs (Chef's Counter hours come from the Chef's Counter job, so they show once clock-ins use it).
           Per guest = net sales ÷ guests; Sales / hr = net sales ÷ those hours. Avg turn is order opened to paid, leaving out any order open over 8 hours.
@@ -313,7 +331,7 @@ const downloadHref = computed(() => `/api/foh-hours/report${data.value ? `?week=
           <div class="s">{{ data.autoClockOuts.people }} {{ data.autoClockOuts.people === 1 ? 'person' : 'people' }} · check in Toast</div>
         </div>
         <div class="card">
-          <div class="l">Guests per FOH hour</div>
+          <div class="l">Staffing: guests per FOH hour</div>
           <div class="v">{{ data.guestsPerHour.current !== null ? data.guestsPerHour.current.toFixed(1) : '–' }}</div>
           <div class="s">
             <template v-if="data.guestsPerHour.lastWeek !== null">Last week: {{ data.guestsPerHour.lastWeek.toFixed(1) }}</template>
@@ -377,7 +395,7 @@ const downloadHref = computed(() => `/api/foh-hours/report${data.value ? `?week=
               <td v-for="d in data.days" :key="d.date" :class="{ closed: d.isClosedDay }">{{ data.totals.coversByDay[d.date] ?? '–' }}</td>
             </tr>
             <tr class="guests-row">
-              <th scope="row">Guests per FOH hour</th>
+              <th scope="row">Guests per FOH hour (staffing)</th>
               <td class="total">{{ data.guestsPerHour.current !== null ? data.guestsPerHour.current.toFixed(1) : '–' }}</td>
               <td v-for="d in data.days" :key="d.date" :class="{ closed: d.isClosedDay }">{{ data.totals.guestsPerHourByDay[d.date]?.toFixed(1) ?? '–' }}</td>
             </tr>
@@ -450,6 +468,7 @@ const downloadHref = computed(() => `/api/foh-hours/report${data.value ? `?week=
 .chart-card .pad { padding: 12px 8px; }
 .hours-table.trend-table { min-width: 760px; }
 .counter-block { margin-top: 16px; }
+.prod-block + .prod-block { margin-top: 4px; }
 .chart-title { font-size: 12px; font-weight: 700; color: var(--ink-2); margin: 14px 0 6px; }
 .sort-btn { font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; background: none; border: none; padding: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
 .sort-btn:hover, .sort-btn.active { color: var(--ink); }

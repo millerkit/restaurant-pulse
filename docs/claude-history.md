@@ -7345,3 +7345,27 @@ Kit noticed Seasonal Trends showed December 2026's spend per guest at +45% and a
 - Summed every night per area, now regular nights only: `capacity-actuals.ts` `blendForRange` (the forecast's per-area spend per guest, recomputed on every refresh) and What-If's per-area trailing figures (`revenue-modeling.get.ts`). On production's Oct–Nov basis: Dining Room $94.13 → $94.19, Bar $61.96 → $65.16, Salon $39.17 → $39.33, Chef's Counter $250.52 → $252.17, Outdoor unchanged. So the Bar line of next year's food/beverage budget rises ~5% at the first refresh after deploy.
 
 Typecheck: 234 errors before and after.
+
+## 2026-12-11: FOH Hours shows context, not targets
+
+Kit worried the Productivity and Trends views (raw Toast figures) could read as ownership judging servers or expecting a
+number of guests per hour or a turn time; guests per hour is mostly out of the servers' hands (how busy the night is and how
+many people were scheduled). The page had opened on Productivity sorted by sales per hour, high to low, which reads as a
+leaderboard whatever the note says. Changes:
+- Hours is the default view (tab order Hours, Productivity, Trends); `?show=productivity` still works.
+- Productivity sorts by name A–Z by default (server `buildProductivity` too, so the download matches); Sales / hr is no longer bold.
+- Floor and Bar are separate tables, each with its own total (`FohProductivityRow.group`, `FohProductivity.groupTotals`;
+  `total` is still the whole team, used by the Trends' team sales per hour). Bar = the shared bar login, or someone with at
+  least half their productivity-job hours (Server / Bartender / Lead Bartender) on a bartender job (`collectProdHours` now
+  keeps `bar` hours). This can differ from the Hours view's grouping, which uses every FOH job (Bar Prep counts there).
+- Guests per FOH hour is labelled "Staffing: guests per FOH hour" (card, chart title, "(staffing)" in the table rows) and its
+  chart has no dashed trend line (`WeeklyTrendChart` `trend-line` prop, default true). The other two charts keep theirs.
+- One-line notes in `shared/utils/foh-notes.ts`: Productivity "Toast's figures as recorded. Sections, shifts, party sizes and
+  how busy the night was shape these more than any one person, so they're context, not targets."; Trends "Team-level patterns
+  from Toast. Guests per FOH hour mostly reflects how busy we were and how we staffed, not how anyone worked." The Trends
+  method line moved beside "Last N complete weeks".
+- Downloaded HTML report: hours first, then productivity with the note and Floor/Bar tables.
+- Fixed in passing: turn times just under a whole hour showed "1h 60m" (minutes rounded after splitting); now rounded first.
+Suggested but not done (Kit or the GM to decide): dropping non-cash tips % and voids; asking the GM what the page is for.
+Verified locally as the GM preview (week of Oct 26: Floor 5 people + total, Bar = Service Bar, Chef's Counter unchanged; trend
+chart 1 has no trend line, 2 and 3 do; download has the note and both tables). Typecheck: 234 errors, none in the changed files.

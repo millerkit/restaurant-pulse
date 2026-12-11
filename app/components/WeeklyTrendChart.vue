@@ -10,7 +10,8 @@ type Point = {
   // Extra tooltip lines, already formatted ("Guests", "1,204").
   rows: { label: string, value: string }[]
 }
-const props = defineProps<{ points: Point[], label: string, format: 'ratio' | 'dollars' | 'minutes' }>()
+// trendLine: false hides the dashed trend (FOH guests per hour, Kit 2026-12-11: a staffing measure, not a direction to push).
+const props = withDefaults(defineProps<{ points: Point[], label: string, format: 'ratio' | 'dollars' | 'minutes', trendLine?: boolean }>(), { trendLine: true })
 
 const fmt = (v: number) => (props.format === 'dollars' ? `$${Math.round(v).toLocaleString('en-US')}` : props.format === 'minutes' ? `${Math.round(v)}m` : v.toFixed(1))
 const fmtTick = (v: number) => (props.format === 'ratio' ? v.toFixed(1) : fmt(v))
@@ -58,7 +59,7 @@ const linePath = computed(() => {
 const trend = computed(() => {
   const pts: { x: number, y: number }[] = []
   props.points.forEach((p, i) => { if (p.value !== null) pts.push({ x: i, y: p.value }) })
-  if (pts.length < 3) return null
+  if (!props.trendLine || pts.length < 3) return null
   const mx = pts.reduce((s, p) => s + p.x, 0) / pts.length
   const my = pts.reduce((s, p) => s + p.y, 0) / pts.length
   const den = pts.reduce((s, p) => s + (p.x - mx) ** 2, 0)

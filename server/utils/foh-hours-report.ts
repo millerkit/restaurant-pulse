@@ -22,6 +22,7 @@ import {
 } from './boh-hours-report'
 import { loadStaffOverrides, staffKeys } from './staff-overrides'
 import { loadPlannedNights } from './special-nights'
+import { FOH_PRODUCTIVITY_NOTE } from '#shared/utils/foh-notes'
 
 export const FOH_JOB_PATTERN = /^(server|(lead |service )?bartender|bar ?prep|bar ?back|concierge|host|hostess|service captain|captain|cater-waiter|chef.?s counter|food runner|runner|busser)/i
 const BAR_JOB_PATTERN = /^((lead |service )?bartender|bar ?prep|bar ?back)/i
@@ -92,6 +93,7 @@ export interface FohProductivityRow {
   guid: string
   name: string
   isStation: boolean            // a shared login (e.g. Service Bar), shown apart from the people
+  group: 'floor' | 'bar'        // Floor or Bar table (Kit, 2026-12-11: a bartender is never read against a server)
   hours: number | null          // FOH hours clocked that week (the login's own hours for a station)
   orders: number
   guests: number
@@ -105,9 +107,10 @@ export interface FohProductivityRow {
 }
 export interface FohProductivity {
   available: boolean            // false until the history backfill / nightly sync has filled this week
-  rows: FohProductivityRow[]    // main-floor and bar service, by sales per hour
+  rows: FohProductivityRow[]    // main-floor and bar service, by name (shared login last); split by `group` on screen
   counterRows: FohProductivityRow[] // Chef's Counter orders by server (tips are blank: the gratuity is in the price)
-  total: FohProductivityRow | null
+  total: FohProductivityRow | null  // whole team (the trend charts' team sales per hour)
+  groupTotals: { floor: FohProductivityRow | null, bar: FohProductivityRow | null }
 }
 // One complete week for the trend charts. A metric is null when the week had too few normal-service nights or nothing to divide by.
 export interface FohTrendPoint {
@@ -192,13 +195,17 @@ function classifyDays(db: ReturnType<typeof useDb>, from: string, to: string, da
 }
 
 // Hours that count toward the productivity table for one week's rows: main = Server / Bartender / Lead Bartender (and
-// the shared bar login's own hours), counter = the Chef's Counter job; normal-service nights only.
-function collectProdHours(rows: JobHourRow[], dayInfo: Map<string, DayClass>, isFoh: (t: string) => boolean, stationGuids: Set<string>, managerGuids: Set<string>) {
-  const hours = { main: new Map<string, number>(), counter: new Map<string, number>() }
+// the shared bar login's own hours), counter = the Chef's Counter job; normal-service nights only. bar = the part of
+// main worked on a bartender job, which decides whether a person's row goes in the Bar or the Floor table.
+type ProdHours = { main: Map<string, number>, counter: Map<string, number>, bar: Map<string, number> }
+function collectProdHours(rows: JobHourRow[], dayInfo: Map<string, DayClass>, isFoh: (t: string) => boolean, stationGuids: Set<string>, managerGuids: Set<string>): ProdHours {
+  const hours: ProdHours = { main: new Map(), counter: new Map(), bar: new Map() }
   for (const r of rows) {
     if (!isFoh(r.title) || !dayInfo.get(r.date)?.service || managerGuids.has(r.guid)) continue
+    const h = r.regular + r.overtime
     const target = stationGuids.has(r.guid) || PRODUCTIVITY_JOB_PATTERN.test(r.title) ? hours.main : COUNTER_JOB_PATTERN.test(r.title) ? hours.counter : null
-    if (target) target.set(r.guid, (target.get(r.guid) ?? 0) + r.regular + r.overtime)
+    if (target) target.set(r.guid, (target.get(r.guid) ?? 0) + h)
+    if (target === hours.main && BAR_JOB_PATTERN.test(r.title)) hours.bar.set(r.guid, (hours.bar.get(r.guid) ?? 0) + h)
   }
   return hours
 }
@@ -211,12 +218,12 @@ interface ServerSalesRow { guid: string, isCounter: number, orders: number, gues
 // bar login's hours for a station); hours.counter: hours on the Chef's Counter job.
 function buildProductivity(
   db: ReturnType<typeof useDb>, from: string, to: string, names: Map<string, string>,
-  stationGuids: Set<string>, managerGuids: Set<string>, hours: { main: Map<string, number>, counter: Map<string, number> }, serviceDates: string[]
+  stationGuids: Set<string>, managerGuids: Set<string>, hours: ProdHours, serviceDates: string[]
 ): FohProductivity {
   let sales: ServerSalesRow[]
   try {
     const any = db.prepare('SELECT COUNT(*) AS n FROM daily_toast_server_sales WHERE date BETWEEN ? AND ?').get(from, to) as { n: number }
-    if (!any.n) return { available: false, rows: [], counterRows: [], total: null } // not synced for this week yet
+    if (!any.n) return { available: false, rows: [], counterRows: [], total: null, groupTotals: { floor: null, bar: null } } // not synced for this week yet
     // Normal-service nights only (not closed, buyout, event, off-site or low-order days).
     const marks = serviceDates.map(() => '?').join(',')
     sales = serviceDates.length ? db.prepare(`
@@ -225,12 +232,15 @@ function buildProductivity(
       FROM daily_toast_server_sales WHERE date IN (${marks}) GROUP BY employee_guid, is_counter
     `).all(...serviceDates) as ServerSalesRow[] : []
   } catch {
-    return { available: false, rows: [], counterRows: [], total: null } // migration not applied yet
+    return { available: false, rows: [], counterRows: [], total: null, groupTotals: { floor: null, bar: null } } // migration not applied yet
   }
   const r1 = (n: number) => Math.round(n * 10) / 10
   const r2 = (n: number) => Math.round(n * 100) / 100
-  const make = (guid: string, name: string, isStation: boolean, hrs: number | null, s: Omit<ServerSalesRow, 'guid' | 'isCounter'>): FohProductivityRow => ({
-    guid, name, isStation,
+  // Bar = the shared bar login, or someone who worked at least half their productivity hours on a bartender job.
+  const groupOf = (guid: string): 'floor' | 'bar' =>
+    stationGuids.has(guid) || ((hours.bar.get(guid) ?? 0) > 0 && (hours.bar.get(guid) ?? 0) * 2 >= (hours.main.get(guid) ?? 0)) ? 'bar' : 'floor'
+  const make = (guid: string, name: string, isStation: boolean, hrs: number | null, s: Omit<ServerSalesRow, 'guid' | 'isCounter'>, group: 'floor' | 'bar' = 'floor'): FohProductivityRow => ({
+    guid, name, isStation, group,
     hours: hrs === null ? null : r1(hrs),
     orders: s.orders, guests: s.guests, netSales: r2(s.net),
     perGuest: s.guests > 0 ? r2(s.net / s.guests) : null,
@@ -245,20 +255,26 @@ function buildProductivity(
   // Main table: only people who worked a productivity job that week and rang at least MIN_ORDERS_FOR_PRODUCTIVITY_ROW orders
   // (and the shared bar login, which carries the bar's sales). The team total covers the rows shown.
   const kept = people.filter(s => !s.isCounter && hours.main.has(s.guid) && (stationGuids.has(s.guid) || s.orders >= MIN_ORDERS_FOR_PRODUCTIVITY_ROW))
-  const byPerHour = (a: FohProductivityRow, b: FohProductivityRow) =>
-    Number(a.isStation) - Number(b.isStation) || (b.perHour ?? -1) - (a.perHour ?? -1) || b.netSales - a.netSales || a.name.localeCompare(b.name)
-  const rows = kept.map(s => make(s.guid, names.get(s.guid)!, stationGuids.has(s.guid), hours.main.get(s.guid) ?? null, s)).sort(byPerHour)
+  // By name, not by any figure (Kit, 2026-12-11: the page must not read as a ranking); the shared login last.
+  const byName = (a: FohProductivityRow, b: FohProductivityRow) => Number(a.isStation) - Number(b.isStation) || a.name.localeCompare(b.name)
+  const rows = kept.map(s => make(s.guid, names.get(s.guid)!, stationGuids.has(s.guid), hours.main.get(s.guid) ?? null, s, groupOf(s.guid))).sort(byName)
   // Chef's Counter table: counter orders by server; hours from the Chef's Counter job once clock-ins use it. The
   // included gratuity isn't a card tip, so tip % is left blank.
   const counterRows = people.filter(s => s.isCounter && !stationGuids.has(s.guid))
     .map(s => ({ ...make(s.guid, names.get(s.guid)!, false, hours.counter.get(s.guid) ?? null, s), tipPct: null }))
-    .sort((a, b) => b.netSales - a.netSales || a.name.localeCompare(b.name))
-  const sum = (k: keyof Omit<ServerSalesRow, 'guid' | 'isCounter'>) => kept.reduce((t, s) => t + s[k], 0)
-  const totalHours = kept.reduce((t, s) => t + (hours.main.get(s.guid) ?? 0), 0)
-  const total = rows.length
-    ? make('total', 'Team total', false, totalHours, { orders: sum('orders'), guests: sum('guests'), net: sum('net'), tax: sum('tax'), tips: sum('tips'), voids: sum('voids'), turnSeconds: sum('turnSeconds'), turnOrders: sum('turnOrders') })
-    : null
-  return { available: true, rows, counterRows, total }
+    .sort(byName)
+  const totalOf = (list: ServerSalesRow[], guid: string, name: string, group: 'floor' | 'bar' = 'floor') => {
+    if (!list.length) return null
+    const sum = (k: keyof Omit<ServerSalesRow, 'guid' | 'isCounter'>) => list.reduce((t, s) => t + s[k], 0)
+    const hrs = list.reduce((t, s) => t + (hours.main.get(s.guid) ?? 0), 0)
+    return make(guid, name, false, hrs, { orders: sum('orders'), guests: sum('guests'), net: sum('net'), tax: sum('tax'), tips: sum('tips'), voids: sum('voids'), turnSeconds: sum('turnSeconds'), turnOrders: sum('turnOrders') }, group)
+  }
+  const total = totalOf(kept, 'total', 'Team total')
+  const groupTotals = {
+    floor: totalOf(kept.filter(s => groupOf(s.guid) === 'floor'), 'total-floor', 'Floor total', 'floor'),
+    bar: totalOf(kept.filter(s => groupOf(s.guid) === 'bar'), 'total-bar', 'Bar total', 'bar')
+  }
+  return { available: true, rows, counterRows, total, groupTotals }
 }
 
 export function buildFohHoursReport(requestedWeek?: string | null, opts?: { trends?: boolean }): FohHoursReport {
@@ -280,7 +296,7 @@ export function buildFohHoursReport(requestedWeek?: string | null, opts?: { tren
     const emptyWeek = mondayOf(localToday())
     return {
       ...base, hasData: false, weekStart: emptyWeek, weekEnd: addDays(emptyWeek, 6), asOf: null, weekComplete: false,
-      days: emptyDays(emptyWeek), people: [], productivity: { available: false, rows: [], counterRows: [], total: null }, autoClockOuts: { people: 0, shifts: 0 },
+      days: emptyDays(emptyWeek), people: [], productivity: { available: false, rows: [], counterRows: [], total: null, groupTotals: { floor: null, bar: null } }, autoClockOuts: { people: 0, shifts: 0 },
       totals: { all: 0, overtime: 0, byDay: {}, covers: 0, coversByDay: {}, guestsPerHourByDay: {} }, guestsPerHour: noGuests,
       comparison: { priorSamePoint: null, priorFullWeek: null, trailingAvgFullWeek: null, trailingWeeks: 0 },
       includedJobs: [], notCounted: [], excludedLogins: [], prevWeek: null, nextWeek: null
@@ -510,18 +526,23 @@ export function renderFohHoursHtml(r: FohHoursReport): string {
   const stations = r.excludedLogins.length ? `<p class="foot">Shared logins left out of the table: ${r.excludedLogins.map(x => `${esc(x.name)} (${x.hours.toFixed(1)} hrs)`).join(', ')}.</p>` : ''
   const notCounted = r.notCounted.length ? `<p class="foot">Not counted as FOH or BOH: ${r.notCounted.map(x => `${esc(x.title)} (${x.hours.toFixed(1)} hrs)`).join(', ')}.</p>` : ''
   const money = (n: number | null) => (n === null ? '–' : `$${Math.round(n).toLocaleString('en-US')}`)
-  const turn = (m: number | null) => (m === null || m <= 0 ? '–' : m >= 60 ? `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}m` : `${Math.round(m)}m`)
-  const prodRow = (x: FohProductivityRow, label: string) => `<tr><th scope="row">${esc(label)}${x.isStation ? '<span class="job">Shared login</span>' : ''}</th><td class="n">${x.hours !== null ? x.hours.toFixed(1) : '–'}</td><td class="n">${x.guests}</td><td class="n">${x.orders}</td><td class="n">${money(x.netSales)}</td><td class="n">${money(x.perGuest)}</td><td class="n">${money(x.avgOrder)}</td><td class="n total">${money(x.perHour)}</td><td class="n">${turn(x.turnMinutes)}</td><td class="n">${x.tipPct !== null ? `${x.tipPct.toFixed(1)}%` : '–'}</td><td class="n">${x.voids || '–'}</td></tr>`
+  const turn = (m: number | null) => { if (m === null || m <= 0) return '–'; const t = Math.round(m); return t >= 60 ? `${Math.floor(t / 60)}h ${String(t % 60).padStart(2, '0')}m` : `${t}m` }
+  const prodRow = (x: FohProductivityRow, label: string) => `<tr><th scope="row">${esc(label)}${x.isStation ? '<span class="job">Shared login</span>' : ''}</th><td class="n">${x.hours !== null ? x.hours.toFixed(1) : '–'}</td><td class="n">${x.guests}</td><td class="n">${x.orders}</td><td class="n">${money(x.netSales)}</td><td class="n">${money(x.perGuest)}</td><td class="n">${money(x.avgOrder)}</td><td class="n">${money(x.perHour)}</td><td class="n">${turn(x.turnMinutes)}</td><td class="n">${x.tipPct !== null ? `${x.tipPct.toFixed(1)}%` : '–'}</td><td class="n">${x.voids || '–'}</td></tr>`
   const prodTable = (rows: FohProductivityRow[], total: FohProductivityRow | null) => `<div class="tbl"><table>
 <thead><tr><th>Employee</th><th class="n">Hours</th><th class="n">Guests</th><th class="n">Orders</th><th class="n">Net sales</th><th class="n">Per guest</th><th class="n">Avg order</th><th class="n">Sales / hr</th><th class="n">Avg turn</th><th class="n">Non-cash tips</th><th class="n">Voids</th></tr></thead>
 <tbody>${rows.map(x => prodRow(x, x.name)).join('')}</tbody>
 ${total ? `<tfoot>${prodRow(total, total.name)}</tfoot>` : ''}
 </table></div>`
+  const groupTable = (key: 'floor' | 'bar', label: string) => {
+    const rows = r.productivity.rows.filter(x => x.group === key)
+    return rows.length ? `<h3 style="font-size:14px;margin:14px 0 6px">${label}</h3>${prodTable(rows, r.productivity.groupTotals[key])}` : ''
+  }
   const productivity = r.productivity.available
-    ? `<h2 style="font-size:16px;margin:0 0 8px">Server productivity</h2>
-${prodTable(r.productivity.rows, r.productivity.total)}
-${r.productivity.counterRows.length ? `<h2 style="font-size:16px;margin:18px 0 8px">Chef's Counter</h2>${prodTable(r.productivity.counterRows, null)}` : ''}
-<p class="foot">Servers and bartenders only (Server, Bartender, Lead Bartender) with at least ${r.thresholds.minServerOrders} orders in the week, sorted by sales per hour. Net sales are after discounts, before tax and tip, for the orders the person rang, excluding Chef's Counter orders, which are listed apart (the prix fixe includes the gratuity, so their tip column is blank). Hours are clocked on those jobs; Chef's Counter hours are on the Chef's Counter job. Per guest = net sales ÷ guests; Sales / hr = net sales ÷ those hours. Avg turn is order opened to paid, leaving out any order open over 8 hours. Non-cash tips are card tips as a percent of net sales plus tax. Voids are voided items. A shared login's sales are the bar's, not one person's.</p>`
+    ? `<h2 style="font-size:16px;margin:22px 0 4px">Server productivity</h2>
+<p class="sub">${esc(FOH_PRODUCTIVITY_NOTE)}</p>
+${groupTable('floor', 'Floor')}${groupTable('bar', 'Bar')}
+${r.productivity.counterRows.length ? `<h3 style="font-size:14px;margin:14px 0 6px">Chef's Counter</h3>${prodTable(r.productivity.counterRows, null)}` : ''}
+<p class="foot">Servers and bartenders only (Server, Bartender, Lead Bartender) with at least ${r.thresholds.minServerOrders} orders in the week, listed by name. Bar = the shared bar login and anyone who worked at least half their hours as a bartender. Net sales are after discounts, before tax and tip, for the orders the person rang, excluding Chef's Counter orders, which are listed apart (the prix fixe includes the gratuity, so their tip column is blank). Hours are clocked on those jobs; Chef's Counter hours are on the Chef's Counter job. Per guest = net sales ÷ guests; Sales / hr = net sales ÷ those hours. Avg turn is order opened to paid, leaving out any order open over 8 hours. Non-cash tips are card tips as a percent of net sales plus tax. Voids are voided items. A shared login's sales are the bar's, not one person's.</p>`
     : ''
   const nearCount = r.people.filter(p => p.status === 'close').length
   const overCount = r.people.filter(p => p.status === 'over').length
@@ -534,21 +555,21 @@ ${HOURS_REPORT_CSS}
 </style></head><body><main>
 <h1>FOH hours — week of ${esc(fmtDate(r.weekStart))}</h1>
 <p class="sub">${esc(r.restaurantName)} · Mon ${esc(fmtDate(r.weekStart))} – Sun ${esc(fmtDate(r.weekEnd))} · ${esc(through)} · from Toast time entries</p>
-${productivity}
 <h2 style="font-size:16px;margin:22px 0 8px">FOH hours worked</h2>
 <div class="cards">
 <div class="card"><div class="l">FOH hours</div><div class="v">${r.totals.all.toFixed(1)}</div><div class="s">${r.people.length} ${r.people.length === 1 ? 'person' : 'people'} clocked in</div></div>
 <div class="card"><div class="l">Near 40 hours</div><div class="v">${nearCount + overCount}</div><div class="s">${overCount} in overtime</div></div>
 ${r.autoClockOuts.shifts ? `<div class="card"><div class="l">Auto clock-outs</div><div class="v">${r.autoClockOuts.shifts}</div><div class="s">${r.autoClockOuts.people} ${r.autoClockOuts.people === 1 ? 'person' : 'people'} · check in Toast</div></div>` : ''}
-<div class="card"><div class="l">Guests per FOH hour</div><div class="v">${r.guestsPerHour.current !== null ? r.guestsPerHour.current.toFixed(1) : '–'}</div><div class="s">${r.guestsPerHour.lastWeek !== null ? `Last week: ${r.guestsPerHour.lastWeek.toFixed(1)}` : 'Open nights only'}</div></div>
+<div class="card"><div class="l">Staffing: guests per FOH hour</div><div class="v">${r.guestsPerHour.current !== null ? r.guestsPerHour.current.toFixed(1) : '–'}</div><div class="s">${r.guestsPerHour.lastWeek !== null ? `Last week: ${r.guestsPerHour.lastWeek.toFixed(1)}` : 'Open nights only'}</div></div>
 <div class="card"><div class="l">Compared</div><div class="s" style="font-size:13px">${cmp.length ? cmp.map(esc).join('<br>') : 'Not enough history yet'}</div></div>
 </div>
 <div class="tbl"><table>
 <thead><tr><th>Employee</th><th class="n">Total</th>${head}</tr></thead>
 <tbody>${body || `<tr><td colspan="${cols}" class="closed">No front-of-house hours recorded yet.</td></tr>`}</tbody>
-<tfoot><tr><th scope="row">All FOH</th><td class="n total">${r.totals.all.toFixed(1)}</td>${dayTotals}</tr><tr><th scope="row">Guests</th><td class="n total">${r.totals.covers || '–'}</td>${dayCovers}</tr><tr><th scope="row">Guests per FOH hour</th><td class="n total">${r.guestsPerHour.current !== null ? r.guestsPerHour.current.toFixed(1) : '–'}</td>${dayGph}</tr></tfoot>
+<tfoot><tr><th scope="row">All FOH</th><td class="n total">${r.totals.all.toFixed(1)}</td>${dayTotals}</tr><tr><th scope="row">Guests</th><td class="n total">${r.totals.covers || '–'}</td>${dayCovers}</tr><tr><th scope="row">Guests per FOH hour (staffing)</th><td class="n total">${r.guestsPerHour.current !== null ? r.guestsPerHour.current.toFixed(1) : '–'}</td>${dayGph}</tr></tfoot>
 </table></div>
 <p class="foot">Counts hours worked as ${esc(r.includedJobs.join(', ') || 'front-of-house jobs')}. Each person is grouped by the job they worked most. Managers (General Manager, Floor Manager, Wine Director) are not included. "Near 40" = ${r.thresholds.close}+ hours or overtime logged in Toast. Hours come from Toast clock-ins. Closed days (Mondays, holidays), buyout, event and off-site nights, and nights with under ${r.thresholds.minOrders} orders are marked under the date; their hours are listed but they are left out of Guests, guests per FOH hour and the productivity table. ⚠ marks a shift Toast clocked out automatically because nobody did: it usually runs long and is worth correcting in Toast. Generated ${esc(new Date(r.generatedAt).toLocaleString('en-US', { timeZone: RESTAURANT_TIME_ZONE, dateStyle: 'medium', timeStyle: 'short' }))}.</p>
 ${stations}${notCounted}
+${productivity}
 </main></body></html>`
 }
