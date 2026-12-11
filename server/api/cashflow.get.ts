@@ -801,11 +801,6 @@ export function cashflowForYear(year: number) {
   in45.setUTCDate(in45.getUTCDate() + 45)
   const next45End = in45.toISOString().slice(0, 10)
   const toPayment = (r: LoanRow) => ({ loanKey: r.loan_key, lender: r.lender, date: r.payment_date, type: r.payment_type, interest: r.interest, principal: r.principal, total: r.total_payment })
-  // Everything due on the big catch-up date (Dec 20), shown in its own table
-  // until that date passes, only when it falls in the current year.
-  const catchUpDayRows = reserveState.catchUpDate && reserveState.catchUpDate >= today && reserveState.catchUpDate.slice(0, 4) === today.slice(0, 4)
-    ? upcomingSorted.filter(r => r.payment_date === reserveState.catchUpDate)
-    : []
 
   return {
     year,
@@ -850,8 +845,7 @@ export function cashflowForYear(year: number) {
     covenant,
     covenantScoped,
     reserve: reserveState,
-    // Next 45 days only; the Dec 20 payments get their own table below.
-    upcomingPayments: upcomingSorted.filter(r => r.payment_date <= next45End).map(toPayment),
-    catchUpDayPayments: catchUpDayRows.map(toPayment)
+    // Next 45 days only.
+    upcomingPayments: upcomingSorted.filter(r => r.payment_date <= next45End).map(toPayment)
   }
 }

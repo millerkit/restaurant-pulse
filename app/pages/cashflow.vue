@@ -52,7 +52,6 @@ type CashFlowResponse = {
     sustainability: ReserveSustainability | null
   }
   upcomingPayments: Payment[]
-  catchUpDayPayments: Payment[]
 }
 
 const data = ref<CashFlowResponse | null>(null)
@@ -254,15 +253,6 @@ async function deleteTransfer(t: ReserveTransfer) {
     transferError.value = err?.data?.statusMessage || err?.message || 'Failed to delete transfer'
   }
 }
-
-const catchUpDayTotals = computed(() => {
-  const rows = data.value?.catchUpDayPayments ?? []
-  return {
-    interest: rows.reduce((t, p) => t + p.interest, 0),
-    principal: rows.reduce((t, p) => t + p.principal, 0),
-    total: rows.reduce((t, p) => t + p.total, 0)
-  }
-})
 
 // ---- Gift card cash (synced nightly from QBO 2440) ----------------------
 function fmtShort(iso: string) {
@@ -609,37 +599,6 @@ async function submitPlan() {
                 <td>{{ fmt(p.total) }}</td>
               </tr>
             </tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- Everything due on the catch-up date -->
-      <section v-if="data.catchUpDayPayments.length">
-        <div class="section-head">
-          <div class="section-label">All Payments Due {{ fmtDate(data.catchUpDayPayments[0]!.date) }}</div>
-        </div>
-        <div class="cf-table-card">
-          <table class="cf-table upcoming">
-            <thead>
-              <tr><th>Date</th><th>Payee</th><th>Interest</th><th>Principal</th><th>Total</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="p in data.catchUpDayPayments" :key="p.loanKey + p.date + p.type">
-                <td>{{ fmtDate(p.date) }}</td>
-                <td>{{ p.lender }}<span v-if="p.type === 'catch_up'" class="flag serious">catch-up</span></td>
-                <td>{{ fmt(p.interest) }}</td>
-                <td>{{ fmt(p.principal) }}</td>
-                <td>{{ fmt(p.total) }}</td>
-              </tr>
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colspan="2"><strong>Grand total</strong></td>
-                <td><strong>{{ fmt(catchUpDayTotals.interest) }}</strong></td>
-                <td><strong>{{ fmt(catchUpDayTotals.principal) }}</strong></td>
-                <td><strong>{{ fmt(catchUpDayTotals.total) }}</strong></td>
-              </tr>
-            </tfoot>
           </table>
         </div>
       </section>

@@ -7325,3 +7325,8 @@ After the first pass went live Kit found the combined month card hard to read. C
 ## 2026-12-10: Loan reserve "short" on Summary was a double count
 
 Summary said the reserve was $1.1K short of the $61.7K Dec 20 payment after Kit's Dec 9 transfer ($4,936.25, balance $64,543.79). Cause: the SBA payment is wired to Eastern Bank a few days before the 12th (register: Nov 9 for 11/12, Dec 7 for 12/12), so the register balance already excludes it, but `reserveProgress` (`server/api/cashflow.get.ts`) also subtracted the Dec 12 `loan_schedule` row. Fix: `rowsNotYetWithdrawn` drops a reserve-funded row when a same-amount register withdrawal (one transfer settles one row) falls 0-10 days before its due date; every projection inside `reserveProgress` (catch-up shortfall, sustainability, year-end sim) uses the remaining draws. Production numbers after the fix: 64,543.79 + 5,000 (Dec 14) - 2,750.31 (Jones) = 66,793.48, $5,100 ahead of the target. Kit's $4,936.25 was sized as target + Jones + $100 with the SBA already out, which matches. Not deployed when written.
+
+
+## 2026-12-11: Cash & Loans "All Payments Due Dec 20" table removed
+
+Kit asked to drop the table listing every Dec 20, 2026 payment (7 investor notes' catch-up interest + installment #1, $61,693 total); it had done its job. Removed the section and its totals from `app/pages/cashflow.vue` and `catchUpDayPayments` from `/api/cashflow`. The "Upcoming Loan Payments" table (next 45 days) still lists those payments with their catch-up flag until they pass.
