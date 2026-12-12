@@ -1,12 +1,12 @@
 // Seasonal Trends page helpers (app/pages/historical.vue). The page shows each month as a % of a
-// typical month at the same location (server/utils/capacity-history.ts, `buildSeries`), for sales
-// per night, guests per night and spend per guest, last year and this year, in one shaded table.
+// typical month at the same location (server/utils/capacity-history.ts, `buildSeries`), for guests
+// per night, last year and this year, in one shaded table.
 
 export type SeasonPoint = {
   year: number, month: number, indexPct: number, value: number,
   openDays: number, location: 'massAve' | 'cambridgeSt', partial: boolean, inProgress: boolean
 }
-export type SeasonMetric = 'revenue' | 'covers' | 'spend'
+export type SeasonMetric = 'covers'
 
 export const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -29,9 +29,7 @@ export function formatSeasonDiff(indexPct: number): string {
 }
 
 export function formatSeasonValue(metric: SeasonMetric, value: number): string {
-  if (metric === 'covers') return `${Math.round(value)} guests a night`
-  if (metric === 'spend') return `$${Math.round(value)} a guest`
-  return `$${Math.round(value).toLocaleString()} a night`
+  return `${Math.round(value)} guests a night`
 }
 
 // The average index per calendar month across the years shown, leaving out a month still under way.
@@ -52,43 +50,26 @@ function pctRange(devs: number[]): string {
   return lo === hi ? `about ${lo}%` : `${lo}–${hi}%`
 }
 
-// Two plain sentences: which months are busiest and slowest (sales per night), and whether guest
-// counts or spend per guest drives the swings. Rules-based; null when there isn't enough history.
-export function seasonHeadline(revenue: SeasonPoint[], covers: SeasonPoint[], spend: SeasonPoint[]): string[] {
-  const sales = averageByMonth(revenue)
-  const known = sales.map((v, i) => ({ month: i, v })).filter((x): x is { month: number, v: number } => x.v != null)
+// One plain sentence (2026-12-12, Kit): which months bring the most and fewest guests a night
+// (guest counts are the measure of busy; sales and spend per guest moved with how QuickBooks
+// coded buyouts and events, so they are not shown). Rules-based; empty when there isn't enough history.
+export function seasonHeadline(covers: SeasonPoint[]): string[] {
+  const guests = averageByMonth(covers)
+  const known = guests.map((v, i) => ({ month: i, v })).filter((x): x is { month: number, v: number } => x.v != null)
   if (known.length < 9) return []
   const sorted = [...known].sort((a, b) => b.v - a.v)
   const busy = sorted.slice(0, 3).filter(x => x.v - 100 >= SEASON_MARK_MIN)
   const slow = sorted.slice(-3).reverse().filter(x => 100 - x.v >= SEASON_MARK_MIN)
   const out: string[] = []
   const busyText = busy.length
-    ? `Over the last two years, the busiest months were ${joinNames(busy.map(x => MONTH_FULL[x.month]!))}, ${pctRange(busy.map(x => x.v - 100))} above a typical month`
+    ? `Over the last two years, the busiest months were ${joinNames(busy.map(x => MONTH_FULL[x.month]!))}, ${pctRange(busy.map(x => x.v - 100))} above a typical month for guests`
     : null
   const slowText = slow.length
     ? `${busyText ? 'the slowest were' : 'Over the last two years, the slowest months were'} ${joinNames(slow.map(x => MONTH_FULL[x.month]!))}, ${pctRange(slow.map(x => 100 - x.v))} below`
     : null
   if (busyText && slowText) out.push(`${busyText}; ${slowText}.`)
   else if (busyText || slowText) out.push(`${busyText ?? slowText}.`)
-  else out.push('Over the last two years, sales per night stayed within 5% of a typical month all year.')
+  else out.push('Over the last two years, guests a night stayed within 5% of a typical month all year.')
 
-  const spread = (xs: (number | null)[]) => {
-    const v = xs.filter((x): x is number => x != null)
-    return v.length ? Math.max(...v) - Math.min(...v) : 0
-  }
-  const coversAvg = averageByMonth(covers)
-  const spendAvg = averageByMonth(spend)
-  const coversSpread = spread(coversAvg)
-  const spendSpread = spread(spendAvg)
-  const spendMaxDev = Math.max(0, ...spendAvg.filter((x): x is number => x != null).map(x => Math.abs(x - 100)))
-  if (Math.max(coversSpread, spendSpread) < 2 * SEASON_MARK_MIN) {
-    // Too little swing in either to say what drives it.
-  } else if (coversSpread >= 1.5 * spendSpread) {
-    out.push(`Guest counts drive the swings; spend per guest stays within ${Math.max(1, Math.round(spendMaxDev))}% all year.`)
-  } else if (spendSpread >= 1.5 * coversSpread) {
-    out.push('Spend per guest drives the swings more than guest counts do.')
-  } else {
-    out.push('Guest counts and spend per guest both move with the season.')
-  }
   return out
 }

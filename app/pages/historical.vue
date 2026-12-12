@@ -7,7 +7,7 @@ import {
 
 useHead({ title: `${site.restaurantName} — Seasonal Trends` })
 
-// One headline, one small sales chart and one shaded table (simplified 2026-12-07 from three
+// One headline, one small guests chart and one shaded table (simplified 2026-12-07 from three
 // full-size bar charts). Each figure is a month as a % of a typical month at the same location;
 // see server/utils/capacity-history.ts (`buildSeries`) for how "typical" is measured.
 const { data: historyData, pending, error, refresh } = await useFetch<{
@@ -15,21 +15,17 @@ const { data: historyData, pending, error, refresh } = await useFetch<{
   historicalYears: number[]
   currentYear: number | null
   coversSeries: SeasonPoint[]
-  spendSeries: SeasonPoint[]
-  revenueSeries: SeasonPoint[]
 }>('/api/capacity/history', { lazy: true })
 
 const METRICS: { key: SeasonMetric, label: string }[] = [
-  { key: 'revenue', label: 'Sales per night' },
-  { key: 'covers', label: 'Guests per night' },
-  { key: 'spend', label: 'Spend per guest' }
+  { key: 'covers', label: 'Guests per night' }
 ]
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1)
 
 const seriesFor = (m: SeasonMetric): SeasonPoint[] => {
   const d = historyData.value
   if (!d) return []
-  return m === 'revenue' ? d.revenueSeries : m === 'covers' ? d.coversSeries : d.spendSeries
+  return d.coversSeries
 }
 const hasData = computed(() => METRICS.some(m => seriesFor(m.key).length > 0))
 
@@ -51,20 +47,19 @@ const lookup = computed(() => {
 const point = (m: SeasonMetric, year: number | null, month: number) =>
   year == null ? undefined : lookup.value.get(`${m}:${year}:${month}`)
 
-const headline = computed(() => seasonHeadline(seriesFor('revenue'), seriesFor('covers'), seriesFor('spend')))
+const headline = computed(() => seasonHeadline(seriesFor('covers')))
 
 // The first Cambridge St month this year gets a dashed line on its left (the move).
 const moveMonth = computed(() => {
   const y = historyData.value?.currentYear
-  return seriesFor('revenue').find(p => p.year === y && p.location === 'cambridgeSt')?.month
-    ?? seriesFor('covers').find(p => p.year === y && p.location === 'cambridgeSt')?.month
+  return seriesFor('covers').find(p => p.year === y && p.location === 'cambridgeSt')?.month
     ?? null
 })
 
-// ---- Sales chart (bars start at zero) ------------------------------------
+// ---- Guests chart (bars start at zero) ------------------------------------
 const CHART_PX = 110
 const chartMax = computed(() => {
-  const max = Math.max(0, ...seriesFor('revenue').map(p => p.indexPct))
+  const max = Math.max(0, ...seriesFor('covers').map(p => p.indexPct))
   return Math.max(120, Math.ceil((max + 5) / 10) * 10)
 })
 const barPx = (pct: number) => `${Math.round((pct / chartMax.value) * CHART_PX)}px`
@@ -119,25 +114,25 @@ const detail = computed(() => {
             <thead>
               <tr class="chart-row" aria-hidden="true">
                 <th class="row-label chart-label" scope="row">
-                  Sales per night
+                  Guests per night
                   <span class="ref-tick" :style="{ bottom: refLinePx }">Typical</span>
                 </th>
                 <td
                   v-for="m in MONTHS" :key="m"
-                  class="chart-cell" :class="{ focused: focus?.month === m && focus.metric === 'revenue' }"
-                  @mouseenter="focus = { metric: 'revenue', month: m }"
-                  @click="focus = { metric: 'revenue', month: m }"
+                  class="chart-cell" :class="{ focused: focus?.month === m && focus.metric === 'covers' }"
+                  @mouseenter="focus = { metric: 'covers', month: m }"
+                  @click="focus = { metric: 'covers', month: m }"
                 >
                   <div class="bars" :style="{ height: `${CHART_PX}px` }">
                     <span class="ref-line" :style="{ bottom: refLinePx }"></span>
                     <span
-                      v-if="point('revenue', priorYear, m)"
-                      class="bar bar-prior" :style="{ height: barPx(point('revenue', priorYear, m)!.indexPct) }"
+                      v-if="point('covers', priorYear, m)"
+                      class="bar bar-prior" :style="{ height: barPx(point('covers', priorYear, m)!.indexPct) }"
                     ></span>
                     <span
-                      v-if="point('revenue', historyData.currentYear, m)"
-                      class="bar bar-cur" :class="{ 'so-far': point('revenue', historyData.currentYear, m)!.inProgress }"
-                      :style="{ height: barPx(point('revenue', historyData.currentYear, m)!.indexPct) }"
+                      v-if="point('covers', historyData.currentYear, m)"
+                      class="bar bar-cur" :class="{ 'so-far': point('covers', historyData.currentYear, m)!.inProgress }"
+                      :style="{ height: barPx(point('covers', historyData.currentYear, m)!.indexPct) }"
                     ></span>
                   </div>
                 </td>

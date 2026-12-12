@@ -7554,3 +7554,8 @@ year $158.7K instead of $162.5K.
 
 Kit won't use the "Action plan — months that aren't covered" table, so it was deleted from `app/pages/sales-strategy.vue`. The server still returns `actBy`. "Cash short" in the month table is `still short` + scheduled loan principal (breakeven `principal` tier): it is the gap before the plan's event, covers lift and buyouts, not after. Header now reads "before the plan, + loan principal" and the footnote says so.
 Added a second cash short column (after the plan): cashStillShort − (stillShort − plan.stillToFind), computed in the page.
+
+## 2026-12-12 — Seasonal Trends: guests per night is the measure of busy
+
+Kit asked whether NYE revenue was coded to January (it was not: NYE 2024/2025 JEs are dated Dec 31, prepaid tickets recognized from 2460 that day). The Jan 11, 2025 catering event ($13,440 check) is coded to 4220/4230/4240, outside core. The same night's POS journal had a $2,000 buyout-deposit redemption (2410) in core, undated as a special night; 2025 can't be dated in the app and Kit won't clean it up. Decision: the page measures busy vs. slow by **guests per night** (the covers index, which already drops party nights over 1.75x the month's median, no dating needed); sales per night removed from the headline, chart and table. Spend per guest stays as a second row. `seasonHeadline(covers, spend)` in `app/utils/seasonalTrends.ts`; `/api/capacity/history` still returns `revenueSeries` (unused by the page).
+Same day, Kit also dropped the Spend per guest row (May +21% looked suspicious: event dollars in core skew a month with only 1-2 years of data). Page is guests per night only; `seasonHeadline(covers)`; the API still returns `spendSeries`/`revenueSeries`.
