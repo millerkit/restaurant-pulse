@@ -1,6 +1,7 @@
 import { ensureForecastsFresh, restaurantToday } from '../../utils/capacity-forecast'
 import { MANAGED_ACCOUNT_NUMBERS } from '../../utils/budget-forecast'
 import { groupBenefitAmounts } from '../../utils/group-benefits'
+import { loadLaborAccounts } from '../../utils/labor-accounts'
 // Returns every account's budget_targets row for one month, joined to the
 // account info the Budget tab needs to build both the macro rollup (group
 // by category) and the per-account drill-down (group by parent_account_id)
@@ -49,6 +50,16 @@ export default defineEventHandler((event) => {
   const [ty, tm] = today.split('-').map(Number) as [number, number]
   const autoMonth = year * 12 + month > ty * 12 + tm
   const managed = new Set(MANAGED_ACCOUNT_NUMBERS)
+  // The in-progress month projects salary lines as actual + each remaining paycheck at the
+  // salary in force (app/utils/monthProjection.ts), so send each salaried person's weekly pay.
+  if (year === ty && month === tm) {
+    const salaryByAccount = new Map(loadLaborAccounts(db, year).filter(a => a.payType === 'salary')
+      .map(a => [a.accountId, a.slots.map(s => ({ weekly: s.weeklySalary, from: s.firstPaycheckDate || null }))]))
+    for (const r of rows) {
+      const slots = salaryByAccount.get(r.accountId)
+      if (slots?.length) r.salarySlots = slots
+    }
+  }
   for (const r of rows) {
     r.autoManaged = autoMonth && (managed.has(r.accountNumber) || r.laborManaged)
     r.pinned = r.autoManaged && !!r.pinned
@@ -73,6 +84,8 @@ export default defineEventHandler((event) => {
       first.name = 'Owner pay'
       first.accountNumber = null
       first.isOwnerCompensation = 0
+      // Individual owners' pay stays hidden: the merged row projects like any payroll line.
+      for (const r of owner) delete r.salarySlots
       const drop = new Set(owner.slice(1).map(r => r.accountId))
       rows.splice(0, rows.length, ...rows.filter(r => !drop.has(r.accountId)))
     }

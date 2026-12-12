@@ -7505,3 +7505,18 @@ rounded to the cent (the guides' method: medical you + 1 at the old rates = 641.
   ICHRA charges fall in December (Budget page lines from the Staffing Plan can't be typed, so these were direct writes). All
   production backups deleted afterwards. The Budget page's benefit lines now say "Edit in Benefits Management" in a plan-priced
   year (`benefitsManaged`, from `groupBenefitAmounts`).
+
+## 2026-12-12 — Month-end projection for salaried lines
+
+Kit saw December's Events Manager projected at $8,077 and Beverage Director at $11,981 against $60K/$77K salaries. The payroll
+rule was actual ÷ (paychecks posted ÷ paychecks in the month), so one odd check is multiplied by 5/2: the Events Manager's Dec 11
+posting was $2,307.70 (two weeks; Josh's 6055 had no Dec 11 posting and the same $1,153.85 weekly pay, so his check was most
+likely coded to 6052 in that JE), and the Beverage Director's Nov 27 check posted with Dec 4's ($3,311.64 = 2 x $1,480.77 +
+$350.10 unexplained). Now a salaried line projects actual + each remaining paycheck (after the latest labor posting, and from the
+person's first paycheck date) at the salary in force (`remainingPaydays`, `salarySlots` from `/api/budget/targets` for the
+current month only). With the December data: Events Manager $6,692.33, Beverage Director $9,234.72 (= its budget); hourly lines
+unchanged. Josh had been paid $60K for the Events Manager job, overlapping after Rose took over Nov 24; he is $56K from
+Dec 18. Kit reclassed his Dec 11 check to 6055 in QBO; pulled in with `diff-qbo-pl.mjs --since=2026-11-01 --category=labor --fix`
+(labor then matched QBO; opex was $34.65 apart, not looked into). The Beverage Director's Dec 2026 budget was $9,234.72 (not a
+whole number of paychecks, origin unknown); pinned at 5 x $1,480.77 = $7,403.85. December's actual will run ~$1,831 over it:
+the Nov 27 check and $350.10 posted Dec 4.

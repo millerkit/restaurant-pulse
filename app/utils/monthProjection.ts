@@ -9,6 +9,10 @@
 //   - 'steady' (food & drink cost, processing fees 6200 family): actual ÷ share of the month
 //     that has synced (operating days, weighted by each weekday's real revenue share).
 //   - 'payroll' (labor except the lump accounts): actual ÷ (Friday paychecks posted ÷ Fridays).
+//     A salaried line (salarySlots, Kit 2026-12-12) is instead actual + each paycheck still to
+//     come at the salary in force (from a person's first paycheck date): an odd check (a partial
+//     first week, a late or miscoded one) then moves the month by its own amount, not x5. A role
+//     with no salary set in the Staffing Plan keeps the paycheck-fraction rule.
 //   - 'lump' (everything else, ICHRA, other income/expense): the larger of actual and budget, so
 //     a real overrun still shows and an unposted bill is assumed to land at budget.
 import { countPaydays } from '#shared/utils/labor-model'
@@ -88,8 +92,23 @@ export type MonthProjection = {
 
 // Projects every leaf account of the in-progress month and sums them by category. Parent
 // accounts are never counted (budget entry is leaf-only), matching the Budget page's tree.
+// Paychecks from the day after the latest labor posting (or `from`, if later) through month end.
+export function remainingPaydays(year: number, month: number, latestLaborDate: string | null, from: string | null): number {
+  const monthStart = new Date(year, month - 1, 1)
+  const monthEnd = new Date(year, month, 0)
+  const toDate = (iso: string) => { const [y, m, d] = iso.split('-').map(Number) as [number, number, number]; return new Date(y, m - 1, d) }
+  let start = monthStart
+  if (latestLaborDate) {
+    const next = toDate(latestLaborDate)
+    next.setDate(next.getDate() + 1)
+    if (next > start) start = next
+  }
+  if (from && /^\d{4}-\d{2}-\d{2}$/.test(from) && toDate(from) > start) start = toDate(from)
+  return start > monthEnd ? 0 : countPaydays(start, monthEnd)
+}
+
 export function projectCurrentMonth(
-  accounts: Pick<BudgetAccount, 'accountId' | 'accountNumber' | 'parentAccountId' | 'category' | 'amount'>[],
+  accounts: Pick<BudgetAccount, 'accountId' | 'accountNumber' | 'parentAccountId' | 'category' | 'amount' | 'salarySlots'>[],
   ctx: MonthProjectionContext
 ): MonthProjection {
   const parentIds = new Set(accounts.map(a => a.parentAccountId).filter((id): id is number => id !== null))
@@ -117,6 +136,8 @@ export function projectCurrentMonth(
       })
     } else if (projectionRule(acc) === 'lump') {
       projected = budgetFloor(actual, budget)
+    } else if (acc.category === 'labor' && acc.salarySlots?.some(slot => slot.weekly > 0)) {
+      projected = actual + acc.salarySlots.reduce((s, slot) => s + slot.weekly * remainingPaydays(ctx.year, ctx.month, ctx.laborLatestDate, slot.from), 0)
     } else {
       projected = scale(actual, acc.category === 'labor' && payrollFraction !== null ? payrollFraction : operatingFraction)
     }

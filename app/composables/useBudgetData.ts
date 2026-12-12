@@ -19,6 +19,9 @@ export type BudgetAccount = {
   laborManaged: boolean
   // Priced by the group health plan this year (Benefits Management), not the Staffing Plan.
   benefitsManaged?: boolean
+  // In-progress month only: each salaried person's weekly pay and first paycheck date, so the
+  // month-end projection adds the paychecks still to come (app/utils/monthProjection.ts).
+  salarySlots?: { weekly: number, from: string | null }[]
   amount: number | null
   // Automatic budget lines (server/utils/budget-forecast.ts): the forecast writes this
   // line for a month that hasn't started unless it's pinned; autoAmount is its figure.
