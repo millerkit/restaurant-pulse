@@ -456,11 +456,7 @@ loan principal plus extra event sales, buyouts × price (each adds price − ave
 per night by area (Capacity forecast spend and open nights), each with a % kept as profit (dine-in defaults to Breakeven's contribution
 rate; events 55%, retail 45%, judgment calls). Math runs in the page; defaults are Kit's middle case ($200K events, 18 buyouts, $3.5K
 retail a month, +4 dining room / +2 bar / +2 salon).
-**Step 2 (2026-11-18, simplified 2026-11-19)**: an Action plan table for every month that isn't covered: events booked,
-buyouts booked, and one "reach out by" date = the earlier of month start minus the days within which 8 in 10 OpenTable bookings
-are made (`server/utils/booking-lead-times.ts`) and the same for events (`special_nights.booked_on`, migration 0027, once ≥ 5; else
-parties of 8+ if ≥ 25; else all bookings as a floor). The per-weekday "where the room is" and "best buyout nights" columns were removed
-(Kit: always the same days, and bookings land any day). Plus a "How far
+**Step 2 removed (Kit, 2026-12-12)**: the Action plan table (events/buyouts booked, "reach out by") was deleted; the page keeps the "How far ahead guests book" card. Plus a "How far
 ahead guests book" card by source. **Step 3 (2026-11-18)**: a Campaigns card (`marketing_campaigns`, migration 0028; `server/utils/campaigns.ts`,
 `/api/campaigns` GET/POST/DELETE). Log a push (channel, dates, target weekdays, area, cost); its result compares the targeted
 nights' real covers with the same weekdays in the prior 4 weeks and, for whole-restaurant campaigns, the month's frozen

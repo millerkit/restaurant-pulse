@@ -7549,3 +7549,8 @@ gratuity 14–20% of it), plus large-party auto-gratuities (~1%); cash tips are 
 (tips $40.8K + gratuity $6.7K = $47.5K) vs. QBO's implied $48.5K. Catering (42xx) is left out: catering weeks show no extra tips
 (staff paid via 6004 Catering Profit Share). Effect on 2027 (same inputs as above): Jan payroll taxes +$5,604 instead of +$6,103,
 year $158.7K instead of $162.5K.
+
+## 2026-12-12 — Sales Strategy: Action plan removed, cash short labelled
+
+Kit won't use the "Action plan — months that aren't covered" table, so it was deleted from `app/pages/sales-strategy.vue`. The server still returns `actBy`. "Cash short" in the month table is `still short` + scheduled loan principal (breakeven `principal` tier): it is the gap before the plan's event, covers lift and buyouts, not after. Header now reads "before the plan, + loan principal" and the footnote says so.
+Added a second cash short column (after the plan): cashStillShort − (stillShort − plan.stillToFind), computed in the page.

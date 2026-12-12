@@ -64,8 +64,12 @@ const counts = computed(() => {
 })
 // Dates read "Dec 8"; one already behind us means the window to reach that month has opened.
 const fmtDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
-const actByView = (iso: string | null) => iso == null ? null : iso < (data.value?.todayIso ?? '') ? { cls: 'serious', text: `⚠ Start now (was ${fmtDate(iso)})` } : { cls: '', text: `by ${fmtDate(iso)}` }
-const actionMonths = computed(() => (data.value?.months ?? []).filter(m => m.kind !== 'covered'))
+// Cash short once the plan's event, covers lift and buyouts are counted (the profit they close is the part of "still short" not left to find).
+const cashAfterPlan = (m: StrategyMonth) => {
+  if (m.cashStillShort == null) return null
+  if (m.stillShort == null || m.stillShort <= 0) return m.cashStillShort
+  return m.cashStillShort - (m.stillShort - m.plan.stillToFind)
+}
 const dayWord = (n: number | null) => n == null ? '—' : `${n} day${n === 1 ? '' : 's'}`
 // ---- Campaigns (step 3) ----
 type Lift = { perNight: number, pct: number } | null
@@ -131,7 +135,6 @@ const totals = computed(() => {
   }
 })
 // One outreach date per month: the earlier of promoting dining and reaching out for events.
-const reachOutBy = (m: StrategyMonth) => [m.actBy.promote, m.actBy.events].filter((x): x is string => x != null).sort()[0] ?? null
 </script>
 
 <template>
@@ -182,7 +185,8 @@ const reachOutBy = (m: StrategyMonth) => [m.actBy.promote, m.actBy.events].filte
                 <td class="num">covers lift<span class="ss-sub">up to {{ pct(data.realisticLiftPct) }}</span></td>
                 <td class="num">buyouts<span class="ss-sub">up to {{ data.maxBuyoutsPerMonth }}, any night</span></td>
                 <td class="num">still to find<span class="ss-sub">catering, retail…</span></td>
-                <td class="num">cash short<span class="ss-sub">with loan principal</span></td>
+                <td class="num">cash short<span class="ss-sub">before the plan, + loan principal</span></td>
+                <td class="num">cash short<span class="ss-sub">after the plan</span></td>
               </tr>
             </thead>
             <tbody>
@@ -216,42 +220,12 @@ const reachOutBy = (m: StrategyMonth) => [m.actBy.promote, m.actBy.events].filte
                   <template v-else>—</template>
                 </td>
                 <td class="num">{{ m.cashStillShort != null ? (m.cashStillShort > 0 ? fmtMoney(m.cashStillShort) : '✓') : '—' }}</td>
+                <td class="num">{{ cashAfterPlan(m) != null ? (cashAfterPlan(m)! > 0 ? fmtMoney(cashAfterPlan(m)!) : '✓') : '—' }}</td>
               </tr>
             </tbody>
           </table>
         </div>
         <div class="ss-basis"><NuxtLink to="/budget/revenue">Add events and buyouts on the Sales Plan →</NuxtLink></div>
-      </section>
-
-      <section class="ss-card">
-        <div class="ss-title">Action plan — months that aren't covered</div>
-        <div v-if="actionMonths.length === 0" class="ss-basis">Every open month is covered at expected covers and planned events.</div>
-        <div v-else class="ss-scroll">
-          <table class="ss-table">
-            <thead>
-              <tr>
-                <td>month</td>
-                <td class="num">events<span class="ss-sub">booked</span></td>
-                <td class="num">buyouts<span class="ss-sub">booked</span></td>
-                <td>reach out by<span class="ss-sub">events and dining promotion</span></td>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="m in actionMonths" :key="m.month">
-                <td><strong>{{ MONTH_NAMES[m.month - 1] }}</strong></td>
-                <td class="num">{{ m.bookedEvents }}</td>
-                <td class="num">{{ m.bookedBuyouts }}</td>
-                <td>
-                  <span v-if="actByView(reachOutBy(m))" :class="['chip', actByView(reachOutBy(m))!.cls]">{{ actByView(reachOutBy(m))!.text }}</span><span v-else>—</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="ss-basis">
-          "Reach out by" is the earlier of two dates: the month's first night minus the days within which 8 in 10 OpenTable bookings are made, and the
-          same for events and buyouts (from their "booked on" dates once there are 5, else large parties, else all bookings, which is only a floor: events book earlier).
-        </div>
       </section>
 
       <section class="ss-card">
@@ -278,8 +252,6 @@ const reachOutBy = (m: StrategyMonth) => [m.actBy.promote, m.actBy.events].filte
           </table>
           <div class="ss-basis">
             From {{ data.leadTimes.all.n.toLocaleString() }} OpenTable reservations for visits {{ fmtDate(data.leadTimes.from) }} to {{ fmtDate(data.leadTimes.to) }} (walk-ins and cancellations left out; upload of {{ fmtDate(data.leadTimes.uploadDate) }}).
-            "Promote dining by" is the month's first night minus the days within which 8 in 10 bookings are made. Event outreach uses the "booked on" dates entered for dated events and buyouts once there are 5;
-            until then, parties of {{ data.leadTimes.largePartyMinSize }}+ when there are enough, otherwise all bookings as a floor.
           </div>
         </template>
         <div v-else class="ss-basis">{{ data.leadTimes.reason }}</div>
@@ -358,7 +330,7 @@ const reachOutBy = (m: StrategyMonth) => [m.actBy.promote, m.actBy.events].filte
         every night (a judgment call, not a measurement) and within the seats, then up to {{ data.maxBuyoutsPerMonth }} buyouts on any night
         (the average of your {{ fmtMoney(data.buyoutRates.weekday) }} weekday / {{ fmtMoney(data.buyoutRates.weekend) }} weekend rates minus the month's average forecast night). Whatever is left is "still to find".
         The event is the typical size of {{ data.typicalEventCount }} dated on-site and off-site events; profit is sales at the dine-in contribution rate.
-        Cash short adds scheduled loan principal.
+        Cash short is "still short" plus the month's scheduled loan principal. The first column is before any event, covers lift or buyouts in the plan; the second takes off the profit the plan brings in.
         Months with no labor budget saved yet, or without recent covers, read as "not enough data".
         Click a month for the full Breakeven detail.
       </div>
