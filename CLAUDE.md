@@ -268,7 +268,8 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   edited on Team › Benefits Management. `loadLaborAccounts(db, year)` prices 6062 (medical) and 6061 (dental) from them and sets the
   ICHRA lines 6065/6066 to $0 in any year a plan covers (`server/utils/group-benefits.ts`, math in `shared/utils/group-benefits.ts`;
   a flat account's `monthlyAmounts` wins over `flatAmount`); the Staffing Plan shows those lines read-only. **Premiums are paid a
-  month ahead**: budget month m carries coverage month m + 1 (December 2026 pays January 2027; that month was already frozen). Owners are eligible
+  month ahead**: budget month m carries coverage month m + 1 (December 2026 pays January 2027; that month was already frozen).
+  On the Budget page those lines link to Benefits Management (`benefitsManaged` in `/api/budget/targets`). Owners are eligible
   (Erin is a `salaried` override so she lists). Employee shares come out of pay and aren't budgeted. See history 2026-12-12.
 - **Pay is dated by year** (2026-11-12, migration 0020): `labor_position_slots` keeps `prior_hourly_rate` /
   `prior_weekly_salary` and `pay_change_year`. A rate/salary typed on a future year's Staffing Plan applies from

@@ -1,5 +1,6 @@
 import { ensureForecastsFresh, restaurantToday } from '../../utils/capacity-forecast'
 import { MANAGED_ACCOUNT_NUMBERS } from '../../utils/budget-forecast'
+import { groupBenefitAmounts } from '../../utils/group-benefits'
 // Returns every account's budget_targets row for one month, joined to the
 // account info the Budget tab needs to build both the macro rollup (group
 // by category) and the per-account drill-down (group by parent_account_id)
@@ -37,6 +38,9 @@ export default defineEventHandler((event) => {
   // SQLite's EXISTS(...) comes back as 0/1 — coerce to a real boolean so the client
   // (BudgetAccount.laborManaged: boolean) doesn't have to know that.
   for (const r of rows) r.laborManaged = !!r.laborManaged
+  // Benefit lines priced by the group health plan this year: edited on Benefits Management.
+  const planAccounts = groupBenefitAmounts(db, year)
+  for (const r of rows) r.benefitsManaged = r.laborManaged && !!planAccounts?.has(r.accountNumber)
 
   // Automatic forecast lines (server/utils/budget-forecast.ts): only for months that
   // haven't started. autoManaged = the forecast writes this line unless it's pinned. Labor lines

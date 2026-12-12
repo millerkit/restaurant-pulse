@@ -17,6 +17,8 @@ export type BudgetAccount = {
   // see schema.sql's labor_position_settings comment and the Edit Budget page's
   // laborManaged-gated <input>.
   laborManaged: boolean
+  // Priced by the group health plan this year (Benefits Management), not the Staffing Plan.
+  benefitsManaged?: boolean
   amount: number | null
   // Automatic budget lines (server/utils/budget-forecast.ts): the forecast writes this
   // line for a month that hasn't started unless it's pinned; autoAmount is its figure.

@@ -7500,3 +7500,8 @@ rounded to the cent (the guides' method: medical you + 1 at the old rates = 641.
 - Not modeled: Section 125 pre-tax savings on employee shares (payroll taxes are ~7.65% of the employees' shares, ~$2K a year
   excluding Erin's; needs a premium-only plan document and pre-tax deductions in Toast Payroll), and how the owner's premium is
   treated for tax (accountant).
+- Production follow-ups the same day (Kit): elections and the Josh/Erin `salaried` overrides entered by script after deploy;
+  December 2026 pinned at January's premium (6062 $4,431.40, 6061 $214.87) and its ICHRA lines (6065, 6066) at $0, since no
+  ICHRA charges fall in December (Budget page lines from the Staffing Plan can't be typed, so these were direct writes). All
+  production backups deleted afterwards. The Budget page's benefit lines now say "Edit in Benefits Management" in a plan-priced
+  year (`benefitsManaged`, from `groupBenefitAmounts`).

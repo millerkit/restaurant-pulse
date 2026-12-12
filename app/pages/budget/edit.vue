@@ -1431,7 +1431,8 @@ function exportForQuickBooks() {
                       />
                       <span v-else class="amount-input readonly">
                         ${{ Math.round(computedAccountAmount(acc)).toLocaleString() }}
-                        <NuxtLink v-if="acc.laborManaged" to="/budget/labor" class="labor-managed-note">Edit in Staffing Plan</NuxtLink>
+                        <NuxtLink v-if="acc.benefitsManaged" to="/staff-hours" class="labor-managed-note">Edit in Benefits Management</NuxtLink>
+                        <NuxtLink v-else-if="acc.laborManaged" to="/budget/labor" class="labor-managed-note">Edit in Staffing Plan</NuxtLink>
                         <NuxtLink v-else-if="acc.category === 'revenue'" to="/budget/revenue" class="labor-managed-note">Edit in Sales Plan</NuxtLink>
                       </span>
                     </td>
