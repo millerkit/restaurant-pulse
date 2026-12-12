@@ -109,7 +109,7 @@ export function loadLaborTaxRates(db: Db): LaborTaxRates | null {
   return (db.prepare(`
     SELECT medicare_rate AS medicareRate, social_security_rate AS socialSecurityRate,
            futa_rate AS futaRate, suta_ma_rate AS sutaMaRate, pfml_ma_rate AS pfmlMaRate,
-           taxable_tips_per_payroll AS taxableTipsPerPayroll
+           taxable_tips_pct AS taxableTipsPct
     FROM labor_tax_rates WHERE id = 1
   `).get() as LaborTaxRates | undefined) ?? null
 }

@@ -909,10 +909,9 @@ CREATE TABLE toast_job_labor_accounts (
 
 -- The current employer payroll tax rates used to compute the Labor tab's 'tax'-type
 -- accounts (6083-6087; never 6082, see above) from modeled wages. Single-row (id=1),
--- same shape as reserve_plan/weekly_revenue_benchmark. No wage-base columns — v1
--- deliberately ignores wage-base caps (FUTA's $7,000/employee/year, etc.), applying a
--- flat % to modeled wages every month instead — the user's own explicit choice, since
--- this app doesn't track individual employees' cumulative pay across the year.
+-- same shape as reserve_plan/weekly_revenue_benchmark. Since 2026-12-12 FUTA and SUTA MA are the
+-- statutory rates, applied to each person's pay only up to the yearly wage cap (FUTA $7,000,
+-- SUTA MA $15,000; the caps are constants in shared/utils/labor-model.ts).
 CREATE TABLE labor_tax_rates (
   id                    INTEGER PRIMARY KEY CHECK (id = 1),
   medicare_rate         REAL NOT NULL,
@@ -924,8 +923,14 @@ CREATE TABLE labor_tax_rates (
   -- run. Added to the wage base for Social Security and Medicare ONLY (FUTA/SUTA/PFML stay
   -- on wages). The statutory 6.2%/1.45% rates stay locked; this is what makes the modeled
   -- tax match actuals, which run well above rate x wages because tips are taxable.
+  -- No longer read since 2026-12-12 (replaced by taxable_tips_pct).
   taxable_tips_per_payroll REAL NOT NULL DEFAULT 0,
-  updated_at            TEXT NOT NULL
+  updated_at            TEXT NOT NULL,
+  -- taxable_tips_pct (migration 0035): tips reported through payroll as a share of dine-in sales
+  -- (4010 + 4022-4028), typed on the Staffing Plan. NULL = follow the trailing actuals
+  -- (server/utils/taxable-tips.ts). Tips are taxed for Medicare, Social Security, PFML, and
+  -- FUTA/SUTA up to each person's cap.
+  taxable_tips_pct      REAL
 );
 
 -- Tracks each nightly sync run against the QBO Reports API, so the

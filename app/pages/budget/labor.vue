@@ -2,7 +2,7 @@
 import site from '~/config/site.json'
 import type { Category } from '~/composables/useBudgetData'
 import { BUDGET_YEARS, MONTH_NAMES, countPaydays, currentAsOfDay, currentAsOfMonth, paydaysInMonth, hybridYearTotals, monthCategoryBudget, useActualsYear, useBudgetYear, useBudgetYearSelection } from '~/composables/useBudgetData'
-import { SEASONALITY_CAP_PCT, createLaborModel } from '~/utils/laborModel'
+import { FUTA_WAGE_BASE, SEASONALITY_CAP_PCT, createLaborModel, sutaMaWageBase } from '~/utils/laborModel'
 import type { GroupKey, LaborAccount as ModelAccount, LaborSlot as Slot, LaborTaxRates as TaxRates, PayType, RoleClass } from '~/utils/laborModel'
 
 // Step 4 (2026-11-12): hourly people can be linked to a Toast employee, and their hrs/wk then
@@ -83,8 +83,13 @@ const isWageAccount = (a: LaborAccount) => a.payType === 'hourly' || a.payType =
 const loading = ref(true)
 const loadError = ref<string | null>(null)
 const accounts = ref<LaborAccount[]>([])
-const taxRates = ref<TaxRates>({ medicareRate: 0, socialSecurityRate: 0, futaRate: 0, sutaMaRate: 0, pfmlMaRate: 0, taxableTipsPerPayroll: 0 })
-const impliedTipsPerPayroll = ref<number | null>(null)
+const taxRates = ref<TaxRates>({ medicareRate: 0, socialSecurityRate: 0, futaRate: 0, sutaMaRate: 0, pfmlMaRate: 0, taxableTipsPct: null })
+// Tips reported through payroll (server/utils/taxable-tips.ts): the trailing share of dine-in
+// sales, this year's budgeted dine-in sales, and the FUTA/SUTA rates on last January's paychecks.
+const tipsActual = ref<{ pct: number, tips: number, sales: number, months: string[] } | null>(null)
+const dineInBudget = ref<number[]>(Array(12).fill(0))
+const januaryTaxRates = ref<{ year: number, futa: number | null, suta_ma: number | null } | null>(null)
+const tipsPct = computed(() => taxRates.value.taxableTipsPct ?? tipsActual.value?.pct ?? 0)
 const coversRatioByMonth = ref<Record<string, CoversRatioInfo>>({})
 const hoursWindow = ref<{ weeks: string[], skipped: { week: string, reason: string }[], requestedWeeks: number, coversPerNight: number | null } | null>(null)
 const unplannedHours = ref<Record<number, UnplannedPerson[]>>({})
@@ -140,7 +145,8 @@ async function loadAll() {
       $fetch<{
         accounts: any[], taxRates: TaxRates | null,
         trailingWindow: { months: string[] }, trailingActuals: Record<number, { avgMonthlyDollars: number, weeklyAvg: number | null }>,
-        trailingWindow6?: { months: string[] }, trailingActuals6?: Record<number, { avgMonthlyDollars: number, weeklyAvg: number | null }>, trailingTaxRates: Record<string, number | null>, impliedTaxableTipsPerPayroll: number | null,
+        trailingWindow6?: { months: string[] }, trailingActuals6?: Record<number, { avgMonthlyDollars: number, weeklyAvg: number | null }>, trailingTaxRates: Record<string, number | null>,
+        tipsActual?: typeof tipsActual.value, dineInBudget?: number[], januaryTaxRates?: typeof januaryTaxRates.value,
         coversRatioByMonth?: Record<string, CoversRatioInfo>, hoursWindow?: typeof hoursWindow.value, unplannedHours?: Record<number, UnplannedPerson[]>
       }>('/api/budget/labor-settings', { query: { year: YEAR } }),
       $fetch<{ employees: ToastEmployee[], slotSuggestions: Record<number, string> }>('/api/budget/labor-mapping').catch(() => ({ employees: [], slotSuggestions: {} })),
@@ -150,8 +156,10 @@ async function loadAll() {
       ...a,
       slots: (a.slots ?? []).map((s: any) => ({ id: s.id, slotIndex: s.slotIndex, employeeName: s.employeeName ?? '', hourlyRate: s.hourlyRate, weeklyHours: s.weeklyHours, weeklySalary: s.weeklySalary, firstPaycheckDate: s.firstPaycheckDate ?? '', toastEmployeeGuid: s.toastEmployeeGuid ?? null, hoursPinned: s.hoursPinned !== false, autoWeeklyHours: s.autoWeeklyHours ?? null, autoHoursBasis: s.autoHoursBasis ?? null }))
     }))
-    if (settingsRes.taxRates) taxRates.value = { ...settingsRes.taxRates, taxableTipsPerPayroll: settingsRes.taxRates.taxableTipsPerPayroll ?? 0 }
-    impliedTipsPerPayroll.value = settingsRes.impliedTaxableTipsPerPayroll ?? null
+    if (settingsRes.taxRates) taxRates.value = { ...settingsRes.taxRates, taxableTipsPct: settingsRes.taxRates.taxableTipsPct ?? null }
+    tipsActual.value = settingsRes.tipsActual ?? null
+    dineInBudget.value = settingsRes.dineInBudget ?? Array(12).fill(0)
+    januaryTaxRates.value = settingsRes.januaryTaxRates ?? null
     trailingWindowMonths.value = settingsRes.trailingWindow?.months ?? []
     trailingActuals.value = settingsRes.trailingActuals ?? {}
     trailingWindowMonths6.value = settingsRes.trailingWindow6?.months ?? []
@@ -219,12 +227,13 @@ const isDirectScaler = (a: { payType: PayType, roleClass: RoleClass | null }) =>
 // app/utils/laborModel.ts so the Budget tab can price any month of any year with it.
 const {
   effectiveHours, blendedRate, slotWeeklyDollars, slotMonthlyDollars, accountEffectiveHours,
-  accountWeeklyDollars, wageSubjectTotal, taxBaseFor, taxRateFor, accountMonthlyDollars
+  accountWeeklyDollars, wageSubjectTotal, taxBaseFor, taxRateFor, accountMonthlyDollars, tipsIn
 } = createLaborModel({
   year: YEAR,
   accounts: () => accounts.value,
   taxRates: () => taxRates.value,
-  seasonalPct: month => coversPct(YEAR, month)
+  seasonalPct: month => coversPct(YEAR, month),
+  taxableTips: month => tipsPct.value * (dineInBudget.value[month - 1] ?? 0)
 })
 
 // Saving the current year also re-prices the NEXT budget year's 12 months (done on the server, with
@@ -302,6 +311,17 @@ function setTaxRate(key: NonNullable<LaborAccount['taxKey']>, pct: number) {
 // number to copy in, rather than a fixed constant).
 function isFixedRateTax(key: LaborAccount['taxKey']): boolean {
   return key === 'medicare' || key === 'social_security'
+}
+// FUTA and SUTA stop at each person's yearly cap (shared/utils/labor-model.ts).
+const isCappedTax = (key: LaborAccount['taxKey']) => key === 'futa' || key === 'suta_ma'
+const capFor = (key: LaborAccount['taxKey']) => key === 'futa' ? FUTA_WAGE_BASE : sutaMaWageBase(YEAR)
+function setTipsPct(pct: number) {
+  taxRates.value.taxableTipsPct = Number.isFinite(pct) ? Math.max(0, pct) / 100 : null
+}
+const fmtPct1 = (x: number) => `${(x * 100).toFixed(1)}%`
+const monthsLabel = (months: string[]) => {
+  const names = months.map(ym => MONTH_NAMES[Number(ym.slice(5, 7)) - 1])
+  return names.length > 1 ? `${names[0]}–${names[names.length - 1]}` : names[0] ?? ''
 }
 
 function groupMonthlyTotal(group: GroupKey, month: number): number {
@@ -382,10 +402,11 @@ const roleClassRows = computed<ClassRow[]>(() => {
   const revSums: Record<ClassKey, number> = { direct: 0, supervision: 0, overhead: 0, growth: 0, unclassified: 0, other: 0 }
   let revenue = 0
   for (const m of months) {
-    // Only the tax on WAGES is spread across classes; tax on reported tips has no role to
-    // belong to, so it falls through to "Benefits & other" via perClass.other below.
-    const taxTotal = accountsIn('tax').reduce((sum, a) => sum + (a.taxKey ? taxRateFor(a.taxKey) * wageSubjectTotal(m) : 0), 0)
+    // Only the tax on WAGES is spread across classes (the wages' share of wages + tips); tax on
+    // reported tips has no role to belong to, so it falls through to "Benefits & other" below.
     const subject = wageSubjectTotal(m)
+    const tips = tipsIn(m)
+    const taxTotal = accountsIn('tax').reduce((sum, a) => sum + accountMonthlyDollars(a, m), 0) * (subject + tips > 0 ? subject / (subject + tips) : 0)
     const perClass: Record<ClassKey, number> = { direct: 0, supervision: 0, overhead: 0, growth: 0, unclassified: 0, other: 0 }
     for (const a of accounts.value) {
       if (!isWageAccount(a)) continue
@@ -1065,23 +1086,28 @@ async function save() {
               <span class="value">{{ fmt(accountMonthlyDollars(acc, asOfMonth)) }}</span>
               </div>
               <div v-if="isFixedRateTax(acc.taxKey)" class="simple-hint">fixed federal rate — never changes, not computed from actuals</div>
+              <div v-else-if="isCappedTax(acc.taxKey)" class="simple-hint">
+                on each person's first {{ fmt(capFor(acc.taxKey)) }} of pay and tips a year, so mostly paid early in the year
+                <template v-if="januaryTaxRates && januaryTaxRates[acc.taxKey as 'futa' | 'suta_ma'] != null"> · first paychecks of Jan {{ januaryTaxRates.year }}: {{ (januaryTaxRates[acc.taxKey as 'futa' | 'suta_ma']! * 100).toFixed(2) }}%</template>
+              </div>
               <div v-else-if="acc.taxKey && trailingTaxRates[acc.taxKey] !== null && trailingTaxRates[acc.taxKey] !== undefined" class="simple-hint">
                 trailing {{ trailingWindowLabel }} effective rate: {{ (trailingTaxRates[acc.taxKey]! * 100).toFixed(2) }}%
               </div>
             </div>
             <div class="simple-row-wrap">
               <div class="simple-row">
-                <span class="label">Taxable tips per payroll</span>
-                <span class="unit">$</span>
-                <NumberStepper v-model="taxRates.taxableTipsPerPayroll" :step="250" :min="0" width="88px" />
-                <span class="unit">/wk</span>
+                <span class="label">Taxable tips</span>
+                <NumberStepper :model-value="Math.round(tipsPct * 1000) / 10" @update:model-value="setTipsPct" :step="0.5" :min="0" :decimals="1" width="64px" />
+                <span class="unit">% of dine-in sales</span>
+                <span class="value">{{ fmt(tipsIn(asOfMonth)) }}</span>
               </div>
               <div class="simple-hint">
-                added to the Social Security &amp; Medicare base only (&times; {{ paydaysInMonth(YEAR, asOfMonth) }} paychecks in {{ MONTH_NAMES[asOfMonth - 1] }}).
-                <template v-if="impliedTipsPerPayroll !== null">Trailing {{ trailingWindowLabel }} actuals imply about {{ fmt(impliedTipsPerPayroll) }}.</template>
+                <template v-if="tipsActual">{{ monthsLabel(tipsActual.months) }} actual: {{ fmtPct1(tipsActual.pct) }}</template><template v-else>no actuals to measure yet</template>
+                <template v-if="taxRates.taxableTipsPct != null"> · pinned <button type="button" class="unpin-link" title="Follow the actuals" aria-label="Follow the actuals" @click="taxRates.taxableTipsPct = null">↺</button></template>
+                · {{ MONTH_NAMES[asOfMonth - 1] }}: {{ fmt(dineInBudget[asOfMonth - 1] ?? 0) }} budgeted dine-in sales
               </div>
             </div>
-            <div class="simple-note quiet-note small">Social Security &amp; Medicare on {{ fmt(taxBaseFor('social_security', asOfMonth)) }} ({{ fmt(wageSubjectTotal(asOfMonth)) }} modeled wages + tips); FUTA/SUTA/PFML on wages only ({{ MONTH_NAMES[asOfMonth - 1] }})</div>
+            <div class="simple-note quiet-note small">{{ MONTH_NAMES[asOfMonth - 1] }}: Social Security, Medicare &amp; PFML on {{ fmt(taxBaseFor('social_security', asOfMonth)) }} ({{ fmt(wageSubjectTotal(asOfMonth)) }} wages + {{ fmt(tipsIn(asOfMonth)) }} tips); FUTA on {{ fmt(taxBaseFor('futa', asOfMonth)) }} and SUTA on {{ fmt(taxBaseFor('suta_ma', asOfMonth)) }} still under the caps</div>
           </div>
         </div>
       </template>

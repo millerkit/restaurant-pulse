@@ -7520,3 +7520,22 @@ Dec 18. Kit reclassed his Dec 11 check to 6055 in QBO; pulled in with `diff-qbo-
 (labor then matched QBO; opex was $34.65 apart, not looked into). The Beverage Director's Dec 2026 budget was $9,234.72 (not a
 whole number of paychecks, origin unknown); pinned at 5 x $1,480.77 = $7,403.85. December's actual will run ~$1,831 over it:
 the Nov 27 check and $350.10 posted Dec 4.
+
+## 2026-12-12 — Payroll taxes: tips follow sales, FUTA/SUTA capped per person
+
+Kit asked whether any payroll tax inputs could follow recent weeks. Production's per-payday QBO postings showed what the flat
+inputs were hiding: on the first January paychecks FUTA ran exactly 0.60% and SUTA MA 3.75% (2025) / 3.88% (2026) of the
+Medicare base (wages + tips), falling to ~0.05% and ~0.6% by fall as people pass the $7,000 / $15,000 caps. The saved 0.19% /
+1.10% were blended guesses applied flat to wages only, and the "trailing Sep–Nov effective rate" hint (0.08%) was misleading.
+Tips: Medicare ÷ 1.45% − wages ≈ $11K a week Oct–Dec; Toast's non-cash tips only ≈ $7.7K (no declared cash tips).
+
+Built: `taxableTipsFor` + per-person caps in `shared/utils/labor-model.ts` (`personPayByMonth`, `cappedBase`; FUTA/SUTA/PFML now on
+wages + tips too); `server/utils/taxable-tips.ts` (`trailingTipsPct`, `budgetDineInSales`, `trailingLaborMonths`); migration 0035
+`labor_tax_rates.taxable_tips_pct` (NULL = follow actuals; the old `taxable_tips_per_payroll` is no longer read); labor-forecast,
+labor-settings GET (`tipsActual`, `dineInBudget`, `januaryTaxRates`), the Staffing Plan tax card and Build next year's budget pass the
+tips through. Role-class tax share now = total tax × wages ÷ (wages + tips).
+
+Check on production's 2027 inputs (seasonality left at 100%, tips 24.5%, rates 0.60% / 3.88%): January's four payroll taxes $18,272
+vs. $12,169 budgeted before (+$6,103), Feb +$5,088, Mar +$2,789, near even Apr–Jun, lower Jul–Dec; year $162.5K vs $153.2K. Modeled
+2027 SUTA $16.7K vs 2026's actual $16.1K Jan–Nov. Not modeled: turnover (each new hire restarts the caps) and Social Security's
+wage base. The FUTA/SUTA rates stay Kit's input: with the old 0.19% / 1.10% left in place the capped model would understate them.

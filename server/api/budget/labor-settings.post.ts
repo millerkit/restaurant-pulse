@@ -18,7 +18,7 @@ type RoleClass = 'direct' | 'supervision' | 'overhead' | 'growth'
 const ROLE_CLASSES: RoleClass[] = ['direct', 'supervision', 'overhead', 'growth']
 type SettingsInput = { accountId: number, scalesWithSeasonality: boolean, otHours: number, flatAmount: number, isHidden: boolean, roleClass?: RoleClass | null, otHoursPinned?: boolean }
 type SlotInput = { accountId: number, slotIndex: number, employeeName: string | null, hourlyRate: number, weeklyHours: number, weeklySalary: number, firstPaycheckDate?: string | null, toastEmployeeGuid?: string | null, hoursPinned?: boolean }
-type TaxRatesInput = { medicareRate: number, socialSecurityRate: number, futaRate: number, sutaMaRate: number, pfmlMaRate: number, taxableTipsPerPayroll?: number }
+type TaxRatesInput = { medicareRate: number, socialSecurityRate: number, futaRate: number, sutaMaRate: number, pfmlMaRate: number, taxableTipsPct?: number | null }
 // Pay is dated by year (migration 0020). A rate/salary typed while viewing a year that hasn't
 // started becomes that year's pay and carries forward; earlier years keep the pay they had.
 // Editing an earlier year while a later change exists changes only the years before that change.
@@ -79,8 +79,8 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 400, statusMessage: `Invalid first paycheck date "${slot.firstPaycheckDate}" (expected YYYY-MM-DD)` })
     }
   }
-  if (taxRates && !(Number(taxRates.taxableTipsPerPayroll ?? 0) >= 0)) {
-    throw createError({ statusCode: 400, statusMessage: 'Taxable tips per payroll must be zero or more' })
+  if (taxRates && taxRates.taxableTipsPct != null && !(Number(taxRates.taxableTipsPct) >= 0 && Number(taxRates.taxableTipsPct) < 1)) {
+    throw createError({ statusCode: 400, statusMessage: 'Taxable tips must be between 0% and 100% of dine-in sales' })
   }
 
   const updateSettings = db.prepare(`
@@ -105,11 +105,11 @@ export default defineEventHandler(async (event) => {
   const existingSlot = db.prepare('SELECT employee_name, toast_employee_guid, hourly_rate, weekly_salary, prior_hourly_rate, prior_weekly_salary, pay_change_year FROM labor_position_slots WHERE account_id = ? AND slot_index = ?')
   const trimSlots = db.prepare(`DELETE FROM labor_position_slots WHERE account_id = ? AND slot_index > ?`)
   const upsertTaxRates = db.prepare(`
-    INSERT INTO labor_tax_rates (id, medicare_rate, social_security_rate, futa_rate, suta_ma_rate, pfml_ma_rate, taxable_tips_per_payroll, updated_at)
-    VALUES (1, @medicareRate, @socialSecurityRate, @futaRate, @sutaMaRate, @pfmlMaRate, @taxableTipsPerPayroll, @updatedAt)
+    INSERT INTO labor_tax_rates (id, medicare_rate, social_security_rate, futa_rate, suta_ma_rate, pfml_ma_rate, taxable_tips_pct, updated_at)
+    VALUES (1, @medicareRate, @socialSecurityRate, @futaRate, @sutaMaRate, @pfmlMaRate, @taxableTipsPct, @updatedAt)
     ON CONFLICT(id) DO UPDATE SET
       medicare_rate = excluded.medicare_rate, social_security_rate = excluded.social_security_rate,
-      futa_rate = excluded.futa_rate, suta_ma_rate = excluded.suta_ma_rate, pfml_ma_rate = excluded.pfml_ma_rate, taxable_tips_per_payroll = excluded.taxable_tips_per_payroll,
+      futa_rate = excluded.futa_rate, suta_ma_rate = excluded.suta_ma_rate, pfml_ma_rate = excluded.pfml_ma_rate, taxable_tips_pct = excluded.taxable_tips_pct,
       updated_at = excluded.updated_at
   `)
 
@@ -140,7 +140,7 @@ export default defineEventHandler(async (event) => {
       if (!maxSlotIndexByAccount.has(accountId)) trimSlots.run(accountId, 0)
     }
 
-    if (taxRates) upsertTaxRates.run({ ...taxRates, taxableTipsPerPayroll: taxRates.taxableTipsPerPayroll ?? 0, updatedAt: now })
+    if (taxRates) upsertTaxRates.run({ ...taxRates, taxableTipsPct: taxRates.taxableTipsPct == null ? null : Number(taxRates.taxableTipsPct), updatedAt: now })
   })
   run()
   // Mapping, pins and hours all move the automatic labor lines and OT: recompute now (never fails the save).

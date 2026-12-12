@@ -19,7 +19,7 @@
 // exactly what would be.
 import type { BudgetAccount, MonthData } from '~/composables/useBudgetData'
 import { MONTH_NAMES, paydaysInMonth } from '~/composables/useBudgetData'
-import { createLaborModel } from '~/utils/laborModel'
+import { createLaborModel, taxableTipsFor } from '~/utils/laborModel'
 import type { LaborAccount, LaborTaxRates } from '~/utils/laborModel'
 
 const props = defineProps<{ year: number, monthlyData: MonthData[] }>()
@@ -53,7 +53,7 @@ async function buildPlan() {
       $fetch<MonthData>('/api/budget/targets', { query: { year: sourceYear.value, month: 12 } }),
       $fetch<{ months: { month: number, assumed: { expectedRevenueFood: number, expectedRevenueBeverage: number } }[] }>('/api/capacity', { query: { year: props.year } }).catch(() => null),
       $fetch<{ hasData: boolean, accounts: { accountId: number, pct: number | null }[] }>('/api/budget/beverage-revenue-mix').catch(() => null),
-      $fetch<{ accounts: any[], taxRates: LaborTaxRates | null, coversRatioByMonth?: Record<string, { ratio: number }> }>('/api/budget/labor-settings', { query: { year: props.year } }),
+      $fetch<{ accounts: any[], taxRates: LaborTaxRates | null, coversRatioByMonth?: Record<string, { ratio: number }>, tipsActual?: { pct: number } | null }>('/api/budget/labor-settings', { query: { year: props.year } }),
       $fetch<{ hasSchedule: boolean, months: (number | null)[], accrued?: (number | null)[] }>('/api/budget/loan-interest', { query: { year: props.year } }).catch(() => null)
     ])
 
@@ -107,17 +107,20 @@ async function buildPlan() {
     // 3. Labor from the Labor tab's model ---------------------------------
     const laborAccounts: LaborAccount[] = laborRes.accounts.map((a: any) => ({
       ...a,
-      slots: (a.slots ?? []).map((s: any) => ({ id: s.id, slotIndex: s.slotIndex, employeeName: s.employeeName ?? '', hourlyRate: s.hourlyRate, weeklyHours: s.weeklyHours, weeklySalary: s.weeklySalary, firstPaycheckDate: s.firstPaycheckDate ?? '' }))
+      slots: (a.slots ?? []).map((s: any) => ({ id: s.id, slotIndex: s.slotIndex, employeeName: s.employeeName ?? '', hourlyRate: s.hourlyRate, weeklyHours: s.weeklyHours, weeklySalary: s.weeklySalary, firstPaycheckDate: s.firstPaycheckDate ?? '', toastEmployeeGuid: s.toastEmployeeGuid ?? null }))
     }))
     const taxRates: LaborTaxRates = laborRes.taxRates
-      ? { ...laborRes.taxRates, taxableTipsPerPayroll: laborRes.taxRates.taxableTipsPerPayroll ?? 0 }
-      : { medicareRate: 0, socialSecurityRate: 0, futaRate: 0, sutaMaRate: 0, pfmlMaRate: 0, taxableTipsPerPayroll: 0 }
+      ? { ...laborRes.taxRates, taxableTipsPct: laborRes.taxRates.taxableTipsPct ?? null }
+      : { medicareRate: 0, socialSecurityRate: 0, futaRate: 0, sutaMaRate: 0, pfmlMaRate: 0, taxableTipsPct: null }
+    // Tips follow the dine-in sales this build writes (4010 + 4022-4028 rows above).
+    const dineIn = months.map(m => rows.filter(r => r.kind === 'revenue' && ['4010', '4022', '4024', '4026', '4028'].includes(r.accountNumber ?? '')).reduce((sum, r) => sum + (r.values[m - 1] ?? 0), 0))
     const model = createLaborModel({
       year: props.year,
       accounts: () => laborAccounts,
       taxRates: () => taxRates,
       // Direct roles scale with forecast covers (server/utils/labor-forecast.ts), not last year's index.
-      seasonalPct: m => (laborRes.coversRatioByMonth?.[`${props.year}-${String(m).padStart(2, '0')}`]?.ratio ?? 1) * 100
+      seasonalPct: m => (laborRes.coversRatioByMonth?.[`${props.year}-${String(m).padStart(2, '0')}`]?.ratio ?? 1) * 100,
+      taxableTips: taxableTipsFor(taxRates, laborRes.tipsActual?.pct ?? null, dineIn)
     })
     for (const a of laborAccounts) {
       rows.push({ accountId: a.accountId, accountNumber: a.accountNumber, name: a.name, kind: 'labor', values: months.map(m => round2(model.accountMonthlyDollars(a, m))) })

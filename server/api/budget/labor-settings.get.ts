@@ -19,6 +19,7 @@ import { loadLaborAccounts, loadLaborTaxRates } from '../../utils/labor-accounts
 import { AUTO_HOURS_WINDOW_WEEKS, computeAutoHours } from '../../utils/labor-hours'
 import { coversRatios } from '../../utils/labor-forecast'
 import { countPaydays } from '#shared/utils/labor-model'
+import { budgetDineInSales, trailingLaborMonths, trailingTipsPct } from '../../utils/taxable-tips'
 
 // Paychecks between two posting dates (holiday paydays included), from the shared payroll
 // model. Dates are parsed from explicit y/m/d components, not a raw string, to avoid
@@ -44,19 +45,9 @@ function countPaydaysBetween(startIso: string, endIso: string): number {
 // the user has currently typed into this account's own slots (their live, unsaved draft),
 // which this server route has no visibility into. That conversion happens client-side
 // instead (see accountAvgRate/impliedWeeklyHours in labor.vue).
-// Closed months only — the in-progress month has just a day or two of data and would skew
-// the average. Zone-aware so "current month" can't be off by one near a UTC month boundary.
-function currentMonthLocal(): string {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit' }).formatToParts(new Date())
-  return `${parts.find(p => p.type === 'year')!.value}-${parts.find(p => p.type === 'month')!.value}`
-}
+// Closed months only (the in-progress month would skew the average): see trailingLaborMonths.
 function trailingWindowMonths(db: ReturnType<typeof useDb>, count = 3): string[] {
-  return (db.prepare(`
-    SELECT DISTINCT strftime('%Y-%m', dli.date) AS ym
-    FROM daily_line_items dli JOIN accounts a ON a.id = dli.account_id
-    WHERE a.category = 'labor' AND strftime('%Y-%m', dli.date) < ?
-    ORDER BY ym DESC LIMIT ?
-  `).all(currentMonthLocal(), count) as { ym: string }[]).map(r => r.ym)
+  return trailingLaborMonths(db, count)
 }
 
 // avgMonthlyDollars backs the flat accounts' (Other Labor/Benefits) "$/mo" hint directly.
@@ -118,41 +109,23 @@ function trailingTaxRates(db: ReturnType<typeof useDb>, months: string[]): Recor
   return result
 }
 
-// Hint for the "taxable tips per payroll" input: the extra Social Security wage base the
-// trailing actuals imply beyond posted wages (SS tax / 6.2% - wage-subject pay), per weekly
-// payroll. Null if there's nothing to infer from. A rough hint only — the user sets the real
-// number; it is never applied automatically.
-function impliedTaxableTipsPerPayroll(db: ReturnType<typeof useDb>, months: string[]): number | null {
-  if (months.length === 0) return null
-  const placeholders = months.map(() => '?').join(',')
-  const wageSubject = (db.prepare(`
-    SELECT COALESCE(SUM(dli.amount), 0) AS total
+// FUTA and SUTA are now modeled at their statutory rates up to each person's yearly cap, so the
+// useful hint is the rate on the year's first paychecks, before anyone reaches a cap: each tax ÷
+// the Medicare base (wages + tips) on paychecks dated Jan 1-21 of the latest year that has them.
+function januaryTaxRates(db: ReturnType<typeof useDb>): { year: number, futa: number | null, suta_ma: number | null } | null {
+  const row = db.prepare(`
+    SELECT strftime('%Y', dli.date) AS y,
+      SUM(CASE WHEN lps.tax_key = 'medicare' THEN dli.amount ELSE 0 END) AS medicare,
+      SUM(CASE WHEN lps.tax_key = 'futa' THEN dli.amount ELSE 0 END) AS futa,
+      SUM(CASE WHEN lps.tax_key = 'suta_ma' THEN dli.amount ELSE 0 END) AS suta
     FROM daily_line_items dli
-    WHERE dli.account_id IN (
-      SELECT a.id FROM accounts a
-      WHERE a.category = 'labor'
-        AND a.id NOT IN (
-          SELECT id FROM accounts WHERE account_number IN ('6060', '6080')
-          UNION
-          SELECT id FROM accounts WHERE parent_account_id IN (SELECT id FROM accounts WHERE account_number IN ('6060', '6080'))
-        )
-    )
-    AND strftime('%Y-%m', dli.date) IN (${placeholders})
-  `).get(...months) as { total: number }).total
-  const ss = (db.prepare(`
-    SELECT COALESCE(SUM(dli.amount), 0) AS total
-    FROM daily_line_items dli
-    JOIN labor_position_settings lps ON lps.account_id = dli.account_id AND lps.pay_type = 'tax' AND lps.tax_key = 'social_security'
-    WHERE strftime('%Y-%m', dli.date) IN (${placeholders})
-  `).get(...months) as { total: number }).total
-  if (wageSubject <= 0 || ss <= 0) return null
-  const sorted = [...months].sort()
-  const first = `${sorted[0]}-01`
-  const [ly, lm] = sorted[sorted.length - 1].split('-').map(Number)
-  const last = `${sorted[sorted.length - 1]}-${String(new Date(ly, lm, 0).getDate()).padStart(2, '0')}`
-  const fridays = countPaydaysBetween(first, last)
-  if (fridays === 0) return null
-  return Math.max(0, (ss / 0.062 - wageSubject) / fridays)
+    JOIN labor_position_settings lps ON lps.account_id = dli.account_id AND lps.pay_type = 'tax'
+    WHERE strftime('%m-%d', dli.date) BETWEEN '01-01' AND '01-21'
+    GROUP BY y HAVING medicare > 0 ORDER BY y DESC LIMIT 1
+  `).get() as { y: string, medicare: number, futa: number, suta: number } | undefined
+  if (!row) return null
+  const base = row.medicare / 0.0145
+  return { year: Number(row.y), futa: row.futa > 0 ? row.futa / base : null, suta_ma: row.suta > 0 ? row.suta / base : null }
 }
 
 export default defineEventHandler((event) => {
@@ -164,7 +137,8 @@ export default defineEventHandler((event) => {
 
   // ?year= prices each person at the pay in force that budget year (default: this year).
   const reqYear = Number(getQuery(event).year)
-  const accounts = loadLaborAccounts(db, Number.isInteger(reqYear) && reqYear > 2000 ? reqYear : Number(restaurantToday(tz).slice(0, 4)))
+  const year = Number.isInteger(reqYear) && reqYear > 2000 ? reqYear : Number(restaurantToday(tz).slice(0, 4))
+  const accounts = loadLaborAccounts(db, year)
   const taxRow = loadLaborTaxRates(db)
 
   const trailingMonths = trailingWindowMonths(db)
@@ -186,7 +160,11 @@ export default defineEventHandler((event) => {
     trailingWindow6: { months: trailingMonths6 },
     trailingActuals6: trailingActualsByAccount(db, trailingMonths6),
     trailingTaxRates: trailingTaxRates(db, trailingMonths),
-    impliedTaxableTipsPerPayroll: impliedTaxableTipsPerPayroll(db, trailingMonths),
+    // Tips reported through payroll: the trailing share of dine-in sales (null = no data) and the
+    // year's budgeted dine-in sales it multiplies (index 0 = January).
+    januaryTaxRates: januaryTaxRates(db),
+    tipsActual: trailingTipsPct(db, trailingMonths),
+    dineInBudget: budgetDineInSales(db, year),
     // Automatic hours window (null = not enough usable Toast weeks yet).
     hoursWindow: auto ? { weeks: auto.window.weeks, skipped: auto.window.skipped, requestedWeeks: AUTO_HOURS_WINDOW_WEEKS, coversPerNight: auto.coversPerNight } : null,
     unplannedHours: auto ? Object.fromEntries(auto.unplanned) : {},

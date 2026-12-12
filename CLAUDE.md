@@ -240,7 +240,7 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   move (`server/utils/weekly-targets.ts`, with weekly-closure adjustments) drives each night's goal on Summary's night cards and
   the Revenue Calendar.
 - **Staffing Plan** (`shared/utils/labor-model.ts`, re-exported from `app/utils/laborModel.ts`): weekly rates/hours/salaries × that month's Fridays,
-  first-paycheck dates, taxable tips per payroll for SS/Medicare (rates locked at 6.2%/1.45%), role
+  first-paycheck dates, SS/Medicare locked at 6.2%/1.45%, role
   classes (direct/supervision/overhead/growth). Saving writes the labor budget from **next month** on (the
   current month's plan is frozen, so removing someone who left mid-month is safe; fixed 2026-11-28, see
   history), and saving the current
@@ -271,6 +271,13 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   month ahead**: budget month m carries coverage month m + 1 (December 2026 pays January 2027; that month was already frozen).
   On the Budget page those lines link to Benefits Management (`benefitsManaged` in `/api/budget/targets`). Owners are eligible
   (Erin is a `salaried` override so she lists). Employee shares come out of pay and aren't budgeted. See history 2026-12-12.
+- **Payroll taxes (2026-12-12, Kit)**: every payroll tax is on wages **plus reported tips**. Tips = a share of dine-in sales
+  (4010 + 4022–4028) × each month's budgeted dine-in sales; the share follows the trailing 3 closed months (Medicare tax ÷ 1.45% −
+  labor-line wages, from QBO; Toast card tips miss declared cash tips) unless typed (`labor_tax_rates.taxable_tips_pct`, migration
+  0035, ↺ unpins; `server/utils/taxable-tips.ts`). **FUTA and SUTA MA are statutory rates up to each person's yearly cap**
+  ($7,000 / $15,000, `labor-model.ts`), so they land Jan–Apr: a person is a Toast employee/name across roles, FOH hourly people share
+  tips by hours, OT and Other Labor follow the month's under-cap share. Rates: Jan 2026's first paychecks ran 0.60% / 3.88% (the
+  page shows this). Turnover (a new hire restarts the cap) isn't modeled; 2026's fall SUTA (~$200/wk) was mostly that. See history.
 - **Pay is dated by year** (2026-11-12, migration 0020): `labor_position_slots` keeps `prior_hourly_rate` /
   `prior_weekly_salary` and `pay_change_year`. A rate/salary typed on a future year's Staffing Plan applies from
   that year on; earlier years keep their pay (`resolvePay` in `labor-settings.post.ts`, `loadLaborAccounts(db, year)`).
@@ -408,7 +415,7 @@ rows, comps/discounts per person; scheduled vs. actual hours needs a new Toast A
   confirm production `capacity_areas` capacities match seats × turns (Settings › Restaurant Setup saves fix
   this).
 - A truly measured historical fill % needs Mass Ave's old seating, which was never recorded.
-- Labor: payroll tax rates reset each January (SUTA is the reduced 2026 rate).
+- Labor: SUTA MA's rate is set by the state's yearly notice: update it on the Staffing Plan when the 2027 notice arrives.
 - **Possible feature (not needed now, Kit 2026-11-12): mid-month raises.** Not modeled. Design if wanted: two
   optional columns on `labor_position_slots`, `raise_effective_date` (a paycheck date, like
   `first_paycheck_date`) and `raise_new_amount` (new hourly rate, or new weekly salary). Only

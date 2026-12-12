@@ -15,7 +15,8 @@
 //    same window the hours came from, 1 +/- SEASONALITY_CAP_PCT). Both sides use the same weeks,
 //    so the window length doesn't bias the ratio. This replaces last year's seasonal index.
 import type Database from 'better-sqlite3'
-import { createLaborModel, SEASONALITY_CAP_PCT } from '../../shared/utils/labor-model'
+import { createLaborModel, SEASONALITY_CAP_PCT, taxableTipsFor } from '../../shared/utils/labor-model'
+import { budgetDineInSales, trailingTipsPct } from './taxable-tips'
 import { loadLaborAccounts, loadLaborTaxRates } from './labor-accounts'
 import { actualCoversPerNight, AUTO_HOURS_MIN_USABLE_WEEKS, computeAutoHours, findUsableWeeks, latestJobHoursDate } from './labor-hours'
 import { createCapacityModel } from './capacity-model'
@@ -146,11 +147,15 @@ export function refreshLaborForecast(db: Db, today: string): LaborForecastResult
   const ratios = coversRatios(db, today, auto ? auto.coversPerNight : undefined)
   const leaf = new Set(accounts.map(a => a.accountId))
   for (const id of nonLeafAccountIds(db)) leaf.delete(id)
+  // Tips reported through payroll: the trailing share of dine-in sales (or Kit's typed %) x each
+  // month's budgeted dine-in sales, which the budget forecast above has just refreshed.
+  const tipsAuto = trailingTipsPct(db)?.pct ?? null
   const models = new Map<number, ReturnType<typeof createLaborModel>>()
   const modelFor = (year: number) => {
     let m = models.get(year)
     if (!m) {
-      m = createLaborModel({ year, accounts: () => accountsFor(year), taxRates: () => taxRates, seasonalPct: month => (ratios.get(`${year}-${pad(month)}`)?.ratio ?? 1) * 100 })
+      const taxableTips = taxableTipsFor(taxRates, tipsAuto, budgetDineInSales(db, year))
+      m = createLaborModel({ year, accounts: () => accountsFor(year), taxRates: () => taxRates, seasonalPct: month => (ratios.get(`${year}-${pad(month)}`)?.ratio ?? 1) * 100, taxableTips })
       models.set(year, m)
     }
     return m

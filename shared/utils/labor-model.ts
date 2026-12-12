@@ -70,7 +70,7 @@ export function payrollFractionThrough(year: number, month: number, throughDay: 
 export type PayType = 'hourly' | 'salary' | 'overtime' | 'flat' | 'tax'
 export type RoleClass = 'direct' | 'supervision' | 'overhead' | 'growth'
 export type GroupKey = 'boh' | 'foh' | 'management' | 'benefits' | 'tax' | 'other'
-export type LaborSlot = { id: number | null, slotIndex: number, employeeName: string, hourlyRate: number, weeklyHours: number, weeklySalary: number, firstPaycheckDate: string }
+export type LaborSlot = { id: number | null, slotIndex: number, employeeName: string, hourlyRate: number, weeklyHours: number, weeklySalary: number, firstPaycheckDate: string, toastEmployeeGuid?: string | null }
 export type LaborAccount = {
   accountId: number, accountNumber: string | null, name: string, groupKey: GroupKey, payType: PayType,
   scalesWithSeasonality: boolean, otHours: number, otBaseGroup: 'boh' | 'foh' | null, flatAmount: number,
@@ -80,7 +80,26 @@ export type LaborAccount = {
   monthlyAmounts?: (number | null)[] | null
   managedBy?: 'group_plan' | null
 }
-export type LaborTaxRates = { medicareRate: number, socialSecurityRate: number, futaRate: number, sutaMaRate: number, pfmlMaRate: number, taxableTipsPerPayroll: number }
+// taxableTipsPct: tips reported through payroll as a share of dine-in sales, typed by hand (pinned);
+// null = follow the trailing actuals (server/utils/taxable-tips.ts). See taxableTipsFor below.
+export type LaborTaxRates = { medicareRate: number, socialSecurityRate: number, futaRate: number, sutaMaRate: number, pfmlMaRate: number, taxableTipsPct: number | null }
+
+// Per-person yearly wage caps (2026-12-12, Kit). FUTA stops at the first $7,000 each person is
+// paid in a calendar year; Massachusetts unemployment (SUTA, incl. EMAC) at $15,000. Both reset
+// on Jan 1, so these taxes land mostly in the first months of the year. Medicare has no cap;
+// Social Security's (~$185K) and PFML's (the same) are above anyone's pay here, so not modeled.
+export const FUTA_WAGE_BASE = 7000
+const SUTA_MA_WAGE_BASE: Record<number, number> = { 2026: 15000, 2027: 15000 }
+export function sutaMaWageBase(year: number): number {
+  return SUTA_MA_WAGE_BASE[year] ?? 15000
+}
+
+// A month's tips reported through payroll: the tips share of dine-in sales (the typed % if pinned,
+// else the trailing actual) x that month's budgeted dine-in sales (index 0 = January).
+export function taxableTipsFor(rates: LaborTaxRates | null, autoPct: number | null, dineInSales: number[]): (month: number) => number {
+  const pct = rates?.taxableTipsPct ?? autoPct ?? 0
+  return month => pct * (dineInSales[month - 1] ?? 0)
+}
 export type MonthlyIndexEntry = { month: number, indexPct: number | null, years: number[] }
 
 // The raw seasonal index is built from a single prior year of Toast covers, so its effect on
@@ -102,6 +121,8 @@ export type LaborModelContext = {
   taxRates: () => LaborTaxRates
   // Capped demand index for a month as a percent (100 = no adjustment).
   seasonalPct: (month: number) => number
+  // Tips reported through payroll in a month, in dollars (taxableTipsFor). Omitted = none.
+  taxableTips?: (month: number) => number
 }
 
 export function createLaborModel(ctx: LaborModelContext) {
@@ -176,11 +197,66 @@ export function createLaborModel(ctx: LaborModelContext) {
     return total
   }
 
-  // Social Security and Medicare apply to wages PLUS reported tips; FUTA/SUTA/PFML stay on
-  // wages only. Tips are entered per weekly payroll, so the monthly figure scales by Fridays.
+  function tipsIn(month: number): number {
+    return ctx.taxableTips ? Math.max(0, ctx.taxableTips(month)) : 0
+  }
+
+  // Each person's taxable pay (wages + their share of reported tips) per month, January first,
+  // for the yearly-capped taxes. A person is a Toast employee (or a name) across every role they
+  // hold, else one slot. Tips are shared across Front of House hourly people by hours (like a
+  // pool). Pay no person carries (OT, Other Labor) is taxed at the month's uncapped share of the
+  // people's pay, so it follows the same front-loaded curve.
+  function personPayByMonth(): { people: number[][], unattributed: number[] } {
+    const byKey = new Map<string, number[]>()
+    const unattributed = Array(12).fill(0) as number[]
+    for (let m = 1; m <= 12; m++) {
+      let attributed = 0
+      const foh: { key: string, hours: number }[] = []
+      for (const acc of ctx.accounts()) {
+        if (acc.payType !== 'hourly' && acc.payType !== 'salary') continue
+        for (const s of acc.slots) {
+          const key = s.toastEmployeeGuid ? `g:${s.toastEmployeeGuid}` : s.employeeName?.trim() ? `n:${s.employeeName.trim().toLowerCase()}` : `s:${acc.accountId}:${s.slotIndex}`
+          const pay = acc.payType === 'hourly' ? slotMonthlyDollars(acc, s, m) : slotSalaryMonthlyDollars(s, m)
+          let row = byKey.get(key)
+          if (!row) { row = Array(12).fill(0) as number[]; byKey.set(key, row) }
+          row[m - 1]! += pay
+          attributed += pay
+          if (acc.groupKey === 'foh' && acc.payType === 'hourly') {
+            const hours = effectiveHours(acc, s.weeklyHours, m) * slotFridays(s, m)
+            if (hours > 0) foh.push({ key, hours })
+          }
+        }
+      }
+      const tips = tipsIn(m)
+      const fohHours = foh.reduce((sum, f) => sum + f.hours, 0)
+      if (fohHours > 0) for (const f of foh) byKey.get(f.key)![m - 1]! += tips * f.hours / fohHours
+      unattributed[m - 1] = (wageSubjectTotal(m) - attributed) + (fohHours > 0 ? 0 : tips)
+    }
+    return { people: [...byKey.values()], unattributed }
+  }
+
+  // Taxable base for a capped tax in one month: each person's pay up to the cap for the year so far.
+  function cappedBase(month: number, cap: number): number {
+    const { people, unattributed } = personPayByMonth()
+    let pay = 0
+    let taxable = 0
+    for (const row of people) {
+      let before = 0
+      for (let m = 1; m < month; m++) before += row[m - 1]!
+      const now = row[month - 1]!
+      pay += now
+      taxable += Math.max(0, Math.min(cap, before + now) - Math.min(cap, before))
+    }
+    const extra = Math.max(0, unattributed[month - 1]!)
+    return taxable + (pay > 0 ? extra * taxable / pay : extra)
+  }
+
+  // Medicare, Social Security and PFML apply to wages plus reported tips with no cap that binds
+  // here; FUTA and SUTA (wages plus tips too) stop at each person's yearly cap.
   function taxBaseFor(key: NonNullable<LaborAccount['taxKey']>, month: number): number {
-    const wages = wageSubjectTotal(month)
-    return key === 'medicare' || key === 'social_security' ? wages + ctx.taxRates().taxableTipsPerPayroll * paydaysInMonth(year, month) : wages
+    if (key === 'futa') return cappedBase(month, FUTA_WAGE_BASE)
+    if (key === 'suta_ma') return cappedBase(month, sutaMaWageBase(year))
+    return wageSubjectTotal(month) + tipsIn(month)
   }
   function taxRateFor(key: NonNullable<LaborAccount['taxKey']>): number {
     const t = ctx.taxRates()
@@ -197,6 +273,6 @@ export function createLaborModel(ctx: LaborModelContext) {
 
   return {
     effectiveHours, blendedRate, slotWeeklyDollars, slotFridays, slotMonthlyDollars, slotSalaryMonthlyDollars,
-    accountEffectiveHours, accountWeeklyDollars, wageSubjectTotal, taxBaseFor, taxRateFor, accountMonthlyDollars
+    accountEffectiveHours, accountWeeklyDollars, wageSubjectTotal, taxBaseFor, taxRateFor, accountMonthlyDollars, tipsIn
   }
 }
