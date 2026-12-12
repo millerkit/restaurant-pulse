@@ -271,9 +271,10 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   month ahead**: budget month m carries coverage month m + 1 (December 2026 pays January 2027; that month was already frozen).
   On the Budget page those lines link to Benefits Management (`benefitsManaged` in `/api/budget/targets`). Owners are eligible
   (Erin is a `salaried` override so she lists). Employee shares come out of pay and aren't budgeted. See history 2026-12-12.
-- **Payroll taxes (2026-12-12, Kit)**: every payroll tax is on wages **plus reported tips**. Tips = a share of dine-in sales
-  (4010 + 4022–4028) × each month's budgeted dine-in sales; the share follows the trailing 3 closed months (Medicare tax ÷ 1.45% −
-  labor-line wages, from QBO; Toast card tips miss declared cash tips) unless typed (`labor_tax_rates.taxable_tips_pct`, migration
+- **Payroll taxes (2026-12-12, Kit)**: every payroll tax is on wages **plus reported tips**. Tips = a share of dine-in + event sales
+  (4010, 4022–4028, 41xx) × each month's budget of them; the share = the last 13 paychecks' tips (Medicare tax ÷ 1.45% − that
+  payday's labor-line wages; card tips + Chef's Counter gratuity + auto-gratuities) ÷ the prior Mon–Sun week's sales (22.6% at
+  2026-12-12; calendar months overstated it at 24.5%), unless typed (`labor_tax_rates.taxable_tips_pct`, migration
   0035, ↺ unpins; `server/utils/taxable-tips.ts`). **FUTA and SUTA MA are statutory rates up to each person's yearly cap**
   ($7,000 / $15,000, `labor-model.ts`), so they land Jan–Apr: a person is a Toast employee/name across roles, FOH hourly people share
   tips by hours, OT and Other Labor follow the month's under-cap share. Rates: Jan 2026's first paychecks ran 0.60% / 3.88% (the

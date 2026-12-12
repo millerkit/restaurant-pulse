@@ -112,8 +112,10 @@ async function buildPlan() {
     const taxRates: LaborTaxRates = laborRes.taxRates
       ? { ...laborRes.taxRates, taxableTipsPct: laborRes.taxRates.taxableTipsPct ?? null }
       : { medicareRate: 0, socialSecurityRate: 0, futaRate: 0, sutaMaRate: 0, pfmlMaRate: 0, taxableTipsPct: null }
-    // Tips follow the dine-in sales this build writes (4010 + 4022-4028 rows above).
-    const dineIn = months.map(m => rows.filter(r => r.kind === 'revenue' && ['4010', '4022', '4024', '4026', '4028'].includes(r.accountNumber ?? '')).reduce((sum, r) => sum + (r.values[m - 1] ?? 0), 0))
+    // Tips follow the dine-in sales this build writes (4010 + 4022-4028 rows above) plus the year's
+    // budgeted event sales (41xx), the same sales the server measures them against.
+    const dineIn = months.map(m => rows.filter(r => r.kind === 'revenue' && ['4010', '4022', '4024', '4026', '4028'].includes(r.accountNumber ?? '')).reduce((sum, r) => sum + (r.values[m - 1] ?? 0), 0)
+      + (props.monthlyData[m - 1]?.accounts ?? []).filter(x => x.accountNumber?.startsWith('41')).reduce((sum, x) => sum + (x.amount ?? 0), 0))
     const model = createLaborModel({
       year: props.year,
       accounts: () => laborAccounts,

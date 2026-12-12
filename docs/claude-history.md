@@ -7539,3 +7539,13 @@ Check on production's 2027 inputs (seasonality left at 100%, tips 24.5%, rates 0
 vs. $12,169 budgeted before (+$6,103), Feb +$5,088, Mar +$2,789, near even Apr–Jun, lower Jul–Dec; year $162.5K vs $153.2K. Modeled
 2027 SUTA $16.7K vs 2026's actual $16.1K Jan–Nov. Not modeled: turnover (each new hire restarts the caps) and Social Security's
 wage base. The FUTA/SUTA rates stay Kit's input: with the old 0.19% / 1.10% left in place the capped model would understate them.
+
+**Same day, tips share corrected (Kit: "24.5% seems too high").** It was overstated by measuring calendar months: Oct's five
+paychecks were set against about 4.4 weeks of sales, and October's on-site event gratuities were counted with no event sales beside
+them. Now measured paycheck by paycheck: each payday pays the tips of the Mon–Sun week before its own week. Over the last 13
+paychecks (Sep 18–Dec 11) that is $11,020 a week = 22.6% of dine-in + event (41xx) sales (22.4% on the 11 weeks with no event). What
+it contains: Toast card tips ≈ 14.4% of Toast net sales, plus Chef's Counter's built-in gratuity (counter ≈ 20% of Toast sales,
+gratuity 14–20% of it), plus large-party auto-gratuities (~1%); cash tips are small. Check: Toast's July 2026 order export
+(tips $40.8K + gratuity $6.7K = $47.5K) vs. QBO's implied $48.5K. Catering (42xx) is left out: catering weeks show no extra tips
+(staff paid via 6004 Catering Profit Share). Effect on 2027 (same inputs as above): Jan payroll taxes +$5,604 instead of +$6,103,
+year $158.7K instead of $162.5K.

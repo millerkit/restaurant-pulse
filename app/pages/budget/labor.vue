@@ -86,7 +86,7 @@ const accounts = ref<LaborAccount[]>([])
 const taxRates = ref<TaxRates>({ medicareRate: 0, socialSecurityRate: 0, futaRate: 0, sutaMaRate: 0, pfmlMaRate: 0, taxableTipsPct: null })
 // Tips reported through payroll (server/utils/taxable-tips.ts): the trailing share of dine-in
 // sales, this year's budgeted dine-in sales, and the FUTA/SUTA rates on last January's paychecks.
-const tipsActual = ref<{ pct: number, tips: number, sales: number, months: string[] } | null>(null)
+const tipsActual = ref<{ pct: number, tips: number, sales: number, paychecks: number, from: string, to: string } | null>(null)
 const dineInBudget = ref<number[]>(Array(12).fill(0))
 const januaryTaxRates = ref<{ year: number, futa: number | null, suta_ma: number | null } | null>(null)
 const tipsPct = computed(() => taxRates.value.taxableTipsPct ?? tipsActual.value?.pct ?? 0)
@@ -319,10 +319,7 @@ function setTipsPct(pct: number) {
   taxRates.value.taxableTipsPct = Number.isFinite(pct) ? Math.max(0, pct) / 100 : null
 }
 const fmtPct1 = (x: number) => `${(x * 100).toFixed(1)}%`
-const monthsLabel = (months: string[]) => {
-  const names = months.map(ym => MONTH_NAMES[Number(ym.slice(5, 7)) - 1])
-  return names.length > 1 ? `${names[0]}–${names[names.length - 1]}` : names[0] ?? ''
-}
+const shortDate = (iso: string) => `${MONTH_NAMES[Number(iso.slice(5, 7)) - 1]} ${Number(iso.slice(8, 10))}`
 
 function groupMonthlyTotal(group: GroupKey, month: number): number {
   return accountsIn(group).reduce((sum, a) => sum + accountMonthlyDollars(a, month), 0)
@@ -1098,13 +1095,13 @@ async function save() {
               <div class="simple-row">
                 <span class="label">Taxable tips</span>
                 <NumberStepper :model-value="Math.round(tipsPct * 1000) / 10" @update:model-value="setTipsPct" :step="0.5" :min="0" :decimals="1" width="64px" />
-                <span class="unit">% of dine-in sales</span>
+                <span class="unit">% of dine-in &amp; event sales</span>
                 <span class="value">{{ fmt(tipsIn(asOfMonth)) }}</span>
               </div>
               <div class="simple-hint">
-                <template v-if="tipsActual">{{ monthsLabel(tipsActual.months) }} actual: {{ fmtPct1(tipsActual.pct) }}</template><template v-else>no actuals to measure yet</template>
+                <template v-if="tipsActual">last {{ tipsActual.paychecks }} paychecks ({{ shortDate(tipsActual.from) }}–{{ shortDate(tipsActual.to) }}): {{ fmtPct1(tipsActual.pct) }}, {{ fmt(tipsActual.tips / tipsActual.paychecks) }}/wk</template><template v-else>no actuals to measure yet</template>
                 <template v-if="taxRates.taxableTipsPct != null"> · pinned <button type="button" class="unpin-link" title="Follow the actuals" aria-label="Follow the actuals" @click="taxRates.taxableTipsPct = null">↺</button></template>
-                · {{ MONTH_NAMES[asOfMonth - 1] }}: {{ fmt(dineInBudget[asOfMonth - 1] ?? 0) }} budgeted dine-in sales
+                · {{ MONTH_NAMES[asOfMonth - 1] }}: {{ fmt(dineInBudget[asOfMonth - 1] ?? 0) }} budgeted
               </div>
             </div>
             <div class="simple-note quiet-note small">{{ MONTH_NAMES[asOfMonth - 1] }}: Social Security, Medicare &amp; PFML on {{ fmt(taxBaseFor('social_security', asOfMonth)) }} ({{ fmt(wageSubjectTotal(asOfMonth)) }} wages + {{ fmt(tipsIn(asOfMonth)) }} tips); FUTA on {{ fmt(taxBaseFor('futa', asOfMonth)) }} and SUTA on {{ fmt(taxBaseFor('suta_ma', asOfMonth)) }} still under the caps</div>

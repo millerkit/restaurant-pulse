@@ -160,10 +160,10 @@ export default defineEventHandler((event) => {
     trailingWindow6: { months: trailingMonths6 },
     trailingActuals6: trailingActualsByAccount(db, trailingMonths6),
     trailingTaxRates: trailingTaxRates(db, trailingMonths),
-    // Tips reported through payroll: the trailing share of dine-in sales (null = no data) and the
-    // year's budgeted dine-in sales it multiplies (index 0 = January).
+    // Tips reported through payroll: the trailing share of dine-in + event sales (null = no data) and
+    // the year's budgeted dine-in + event sales it multiplies (index 0 = January).
     januaryTaxRates: januaryTaxRates(db),
-    tipsActual: trailingTipsPct(db, trailingMonths),
+    tipsActual: trailingTipsPct(db),
     dineInBudget: budgetDineInSales(db, year),
     // Automatic hours window (null = not enough usable Toast weeks yet).
     hoursWindow: auto ? { weeks: auto.window.weeks, skipped: auto.window.skipped, requestedWeeks: AUTO_HOURS_WINDOW_WEEKS, coversPerNight: auto.coversPerNight } : null,
