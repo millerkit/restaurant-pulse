@@ -321,6 +321,46 @@ CREATE TABLE benefits_enrollment_status (
   updated_at     TEXT NOT NULL
 );
 
+-- Group health and dental plan (2026-12-12, migration 0034), replacing the ICHRA from Jan 1, 2027.
+-- One row per plan year: monthly premiums by coverage tier and the company's share (employee_share_pct
+-- of the "just you" premium, dependent_share_pct of the rest of the tier). A plan year applies to its
+-- year and later years until a newer row. Edited on Benefits Management; seeded with the 2027 Tufts
+-- Health Direct Silver 2000 / Delta Dental Premier Family Value rates (HSA Insurance final proposal
+-- #7067283). Premiums are paid a month ahead: budget month m carries coverage month m + 1.
+-- Math: shared/utils/group-benefits.ts.
+CREATE TABLE benefit_group_plans (
+  year                 INTEGER PRIMARY KEY,
+  medical_name         TEXT,
+  dental_name          TEXT,
+  medical_employee     REAL NOT NULL DEFAULT 0,
+  medical_two          REAL NOT NULL DEFAULT 0,
+  medical_children     REAL NOT NULL DEFAULT 0,
+  medical_family       REAL NOT NULL DEFAULT 0,
+  dental_employee      REAL NOT NULL DEFAULT 0,
+  dental_two           REAL NOT NULL DEFAULT 0,
+  dental_children      REAL NOT NULL DEFAULT 0,
+  dental_family        REAL NOT NULL DEFAULT 0,
+  employee_share_pct   REAL NOT NULL DEFAULT 0,
+  dependent_share_pct  REAL NOT NULL DEFAULT 0,
+  monthly_fee          REAL NOT NULL DEFAULT 0, -- broker's service fee per month, budgeted with medical
+  updated_at           TEXT NOT NULL
+);
+
+-- Each person's group plan coverage for a plan year (a null tier = not taking that coverage), keyed
+-- by Toast employee guid, set on Benefits Management. from_month = first month covered in the plan's
+-- own year. The company's share of everyone's premiums is the budget's 6062 (medical) and 6061
+-- (dental), and 6065/6066 (ICHRA) are $0 in any year a plan covers (server/utils/group-benefits.ts,
+-- applied in loadLaborAccounts).
+CREATE TABLE benefit_elections (
+  year           INTEGER NOT NULL,
+  employee_guid  TEXT NOT NULL,
+  medical_tier   TEXT CHECK (medical_tier IN ('employee', 'two', 'children', 'family')),
+  dental_tier    TEXT CHECK (dental_tier IN ('employee', 'two', 'children', 'family')),
+  from_month     INTEGER NOT NULL DEFAULT 1 CHECK (from_month BETWEEN 1 AND 12),
+  updated_at     TEXT NOT NULL,
+  PRIMARY KEY (year, employee_guid)
+);
+
 -- The revenue-projection model behind the Capacity tab (added 2026-08-07):
 -- "how many covers, at what revenue per cover, are we assuming per seating
 -- area, and are we actually hitting that." One row per dining area (bar,

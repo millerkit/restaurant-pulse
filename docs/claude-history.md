@@ -7468,3 +7468,35 @@ part-time; the plan is silent on re-testing, so confirm); inside the 90 days = a
 within 6 days of our data's start) = trailing 90 days, same formula. Upcoming Eligibility and eligibleOn (start + 90) unchanged.
 API fields `fullWeeks`/`countedFrom`/`partialWindow` replaced by `basis` (first90/sofar/trailing), `measuredDays/From/To`; page hints and
 footnote updated. Verified against local data (through Nov 5) only; production not redeployed in this change.
+
+## 2026-12-12 — Group health plan feeds the 2027 budget; Benefits Eligibility renamed Benefits Management
+
+Kit: Urban Hearth moves from the ICHRA (PeopleKeep) to a group plan on Jan 1, 2027: Tufts Health Direct Silver 2000 and Delta
+Dental Premier Family Value, HSA Insurance final proposal #7067283 (12/11/2026, census of the real participants). Company pays 65%
+for the employee and 50% for spouse/dependents, both lines. Rates (monthly): medical 557.27 / 1,114.54 (two-person) / 1,030.95
+(employee + children) / 1,588.22 (family); dental 27.34 / 54.69 / 98.39 / 145.40; plus HSA Insurance's $15/mo service fee (budgeted
+on 6062). The first build used the 10/29 quote #6445485 (medical 557.63 / 1,115.26 / 1,589.25, no children tier); the employee
+plan guides still show those slightly higher medical numbers. Company share = 65% x just-you rate + 50% x (tier - just-you),
+rounded to the cent (the guides' method: medical you + 1 at the old rates = 641.27). Ignore Downloads/HSA_Health_Dental_InsuranceQuote.pdf
+(#7053767): it priced Delta Dental EPO Family Enhanced, the wrong plan.
+- **Paid a month ahead** (Kit: January's premium is paid in December, always a month in advance): `groupBenefitAmounts` books
+  coverage month m + 1 in budget month m, December pulling next January from the next year's plan (carried forward if none).
+  December 2026 was already frozen, so its 6062/6061 budget stays $0 unless typed in.
+- Migration 0034: `benefit_group_plans` (one row per plan year, seeded 2027; applies to later years until a newer row) and
+  `benefit_elections` (year, Toast guid, medical tier employee/two/family, dental tier employee/two/children/family, from_month).
+- `loadLaborAccounts(db, year)` attaches `monthlyAmounts` + `managedBy: 'group_plan'` to 6062/6061 (plan totals) and 6065/6066
+  ($0). The shared labor model uses `monthlyAmounts[month-1]` over `flatAmount`, so the automatic labor forecast, the Staffing
+  Plan's save and Build next year's budget all price it the same way. Saving an election or the rates calls
+  `refreshForecastsAfterChange`. Dec 2026 (current, frozen) is untouched.
+- Page (`app/components/GroupPlanCard.vue` on `/staff-hours`): tiles (company pays a month, for the year, ICHRA today), one row per
+  eligible / upcoming person (plus anyone with saved coverage who no longer qualifies), medical, dental and start-month selects,
+  and a folded rates editor. Selects use `:selected` on options (a bound `:value` on an SSR'd select renders the first option).
+- Kit's 2027 elections: Erin Miller (owner) family/family; Rebecca you + 1 both; Abigail and Josh medical only, just you (their Tufts
+  forms show "Self"); Katie, Shane, Anna Grace, Jesse, Amber, Mika just you both. Declined: Coco, Jesus, Lauren, Vicente. Not yet
+  decided (no election): Jay Guo, Elijah Rolle, Jo Chhun, who qualify Dec 29 / Jan 15 / Feb 2. Company cost $4,646.27 a month
+  (medical $4,416.40 + $15 fee, dental $214.87), $55,755 for 2027, vs. ICHRA + PeopleKeep $1,961 a month in the budget.
+- Josh was missing from the page because production had no `josh sokol` salaried override (local did) and he has no Toast hours.
+  Erin needed one too (she clocked in once, Dec 10). Both are `salaried` overrides.
+- Not modeled: Section 125 pre-tax savings on employee shares (payroll taxes are ~7.65% of the employees' shares, ~$2K a year
+  excluding Erin's; needs a premium-only plan document and pre-tax deductions in Toast Payroll), and how the owner's premium is
+  treated for tax (accountant).

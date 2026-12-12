@@ -75,6 +75,10 @@ export type LaborAccount = {
   accountId: number, accountNumber: string | null, name: string, groupKey: GroupKey, payType: PayType,
   scalesWithSeasonality: boolean, otHours: number, otBaseGroup: 'boh' | 'foh' | null, flatAmount: number,
   taxKey: 'medicare' | 'social_security' | 'futa' | 'suta_ma' | 'pfml_ma' | null, isHidden: boolean, roleClass: RoleClass | null, slots: LaborSlot[]
+  // Set for a flat account priced elsewhere for this budget year (index 0 = January): the group
+  // health plan's benefit lines (server/utils/group-benefits.ts). Wins over flatAmount.
+  monthlyAmounts?: (number | null)[] | null
+  managedBy?: 'group_plan' | null
 }
 export type LaborTaxRates = { medicareRate: number, socialSecurityRate: number, futaRate: number, sutaMaRate: number, pfmlMaRate: number, taxableTipsPerPayroll: number }
 export type MonthlyIndexEntry = { month: number, indexPct: number | null, years: number[] }
@@ -184,7 +188,7 @@ export function createLaborModel(ctx: LaborModelContext) {
   }
 
   function accountMonthlyDollars(account: LaborAccount, month: number): number {
-    if (account.payType === 'flat') return account.flatAmount
+    if (account.payType === 'flat') return account.monthlyAmounts?.[month - 1] ?? account.flatAmount
     if (account.payType === 'tax') return account.taxKey ? taxRateFor(account.taxKey) * taxBaseFor(account.taxKey, month) : 0
     if (account.payType === 'hourly') return account.slots.reduce((sum, s) => sum + slotMonthlyDollars(account, s, month), 0)
     if (account.payType === 'salary') return account.slots.reduce((sum, s) => sum + slotSalaryMonthlyDollars(s, month), 0)

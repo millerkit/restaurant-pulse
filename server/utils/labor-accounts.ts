@@ -4,6 +4,8 @@
 import type Database from 'better-sqlite3'
 import type { GroupKey, LaborAccount, LaborSlot, LaborTaxRates, RoleClass } from '../../shared/utils/labor-model'
 
+import { groupBenefitAmounts } from './group-benefits'
+
 type Db = Database.Database
 
 export type LaborSlotFull = LaborSlot & {
@@ -75,7 +77,13 @@ export function loadLaborAccounts(db: Db, year?: number): LaborAccountFull[] {
     slotsByAccount.set(s.accountId, list)
   }
 
+  // A year covered by the group health plan prices its benefit lines from the plan's elections,
+  // and the ICHRA lines it replaced at $0 (server/utils/group-benefits.ts).
+  const planAmounts = year == null ? null : groupBenefitAmounts(db, year)
+
   return accountRows.map(r => ({
+    monthlyAmounts: (r.payType === 'flat' && planAmounts?.get(r.accountNumber)) || null,
+    managedBy: r.payType === 'flat' && planAmounts?.has(r.accountNumber) ? 'group_plan' as const : null,
     accountId: r.accountId,
     accountNumber: r.accountNumber,
     name: r.name,

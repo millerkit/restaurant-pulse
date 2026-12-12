@@ -185,7 +185,12 @@ function accountsIn(group: GroupKey) {
 // accountsIn()/accounts.value directly and never this — hiding an account is purely a
 // declutter, per schema.sql's is_hidden comment, not an exclusion from what's modeled.
 function visibleAccountsIn(group: GroupKey) {
-  return accountsIn(group).filter(a => showHidden.value || !a.isHidden)
+  return accountsIn(group).filter(a => showHidden.value || !a.isHidden || (a.managedBy === 'group_plan' && planMonthly(a) > 0))
+}
+// A benefit line priced by the group health plan this year (Benefits Management): read-only here.
+// Shown at December's amount, when everyone's coverage has started.
+function planMonthly(a: LaborAccount): number {
+  return a.monthlyAmounts?.[11] ?? 0
 }
 function hourlyAccountsIn(group: GroupKey) {
   return visibleAccountsIn(group).filter(a => a.payType === 'hourly')
@@ -1018,10 +1023,20 @@ async function save() {
           <div v-else-if="group === 'other' || group === 'benefits'" class="simple-grid">
             <div v-for="acc in visibleAccountsIn(group)" :key="acc.accountId" class="simple-row-wrap" :class="{ 'is-hidden-row': acc.isHidden }">
               <div class="simple-row">
-                <span class="label">{{ acc.name }}<span v-if="acc.isHidden" class="hidden-tag">hidden</span></span>
-                <NumberStepper v-model="acc.flatAmount" :step="1" :min="0" width="80px" />
-                <span class="unit">/mo</span>
-                <button type="button" class="hide-toggle" @click="toggleHidden(acc)">{{ acc.isHidden ? 'Unhide' : 'Hide' }}</button>
+                <span class="label">{{ acc.name }}<span v-if="acc.isHidden && acc.managedBy !== 'group_plan'" class="hidden-tag">hidden</span></span>
+                <template v-if="acc.managedBy === 'group_plan'">
+                  <strong class="plan-amount">{{ fmt(planMonthly(acc)) }}</strong>
+                  <span class="unit">/mo</span>
+                </template>
+                <template v-else>
+                  <NumberStepper v-model="acc.flatAmount" :step="1" :min="0" width="80px" />
+                  <span class="unit">/mo</span>
+                  <button type="button" class="hide-toggle" @click="toggleHidden(acc)">{{ acc.isHidden ? 'Unhide' : 'Hide' }}</button>
+                </template>
+              </div>
+              <div v-if="acc.managedBy === 'group_plan'" class="simple-hint">
+                <template v-if="planMonthly(acc) > 0">From the group plan on <NuxtLink to="/staff-hours">Benefits Management</NuxtLink>, paid a month ahead</template>
+                <template v-else>Replaced by the group plan in {{ YEAR }}</template>
               </div>
               <div v-if="trailingActuals[acc.accountId] !== undefined" class="simple-hint">trailing {{ trailingWindowLabel }} avg: {{ fmt(trailingActuals[acc.accountId].avgMonthlyDollars) }}/mo</div>
               <div v-if="group === 'other' && trailingActuals6[acc.accountId] !== undefined" class="simple-hint">{{ trailingWindowMonths6.length }}-month avg ({{ trailingWindowLabel6 }}): {{ fmt(trailingActuals6[acc.accountId].avgMonthlyDollars) }}/mo</div>
@@ -1211,6 +1226,7 @@ strong.trend-num.over { color: var(--critical-text); }
   border: 1px solid transparent; cursor: default;
 }
 
+.plan-amount { font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
 /* Two-up grid for the short, single-input rows (Management/Other/Benefits/Taxes) — moved
    off the single-column table these used to share with BOH/FOH, at the user's own
    request after seeing how much horizontal space a full-width input/table left empty for

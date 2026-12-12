@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
 
-useHead({ title: `${site.restaurantName} — Benefits Eligibility` })
+useHead({ title: `${site.restaurantName} — Benefits Management` })
 
 type EmployeeRow = {
   guid: string
@@ -147,6 +147,17 @@ const eligibleSections = computed(() => {
     }
   ]
 })
+// People for the group plan card: everyone eligible now, then those in the waiting period.
+const planEligible = computed(() => {
+  const d = data.value
+  if (!d || !d.hasData) return []
+  return [...d.tbd, ...d.enrolled, ...d.notEnrolled].map(e => ({ guid: e.guid, name: e.name, basis: basisLabel(e) }))
+})
+const planUpcoming = computed(() => {
+  const d = data.value
+  if (!d || !d.hasData) return []
+  return d.upcoming.map(e => ({ guid: e.guid, name: e.name, basis: '', eligibleOn: e.eligibleOn }))
+})
 const partTimeNote = computed(() => {
   const d = data.value
   if (!d || !d.hasData || !d.partTime.length) return 'No one in this group'
@@ -164,7 +175,7 @@ const partTimeNote = computed(() => {
 
     <template v-else-if="data">
       <PageHeader
-        page-name="Benefits Eligibility"
+        page-name="Benefits Management"
         :description="data.hasData
           ? `Average hours per week over each employee's first ${data.waitingPeriodDays} days · hours through ${formatDate(data.windowEnd, true)}`
           : `Average hours per week per employee over the last ${data.windowDays} days`"
@@ -193,6 +204,8 @@ const partTimeNote = computed(() => {
           <span class="quiet-note">{{ saveError }}</span>
           <button type="button" class="dismiss" @click="saveError = ''">Dismiss</button>
         </div>
+
+        <GroupPlanCard :eligible="planEligible" :upcoming="planUpcoming" />
 
         <template v-for="g in eligibleSections" :key="g.key">
           <section v-if="g.rows.length || !g.attention">

@@ -54,7 +54,7 @@ export const NAV_SECTIONS: NavSection[] = [
     pages: [
       { label: 'Kitchen', to: '/kitchen-labor', path: '/kitchen-labor' },
       { label: 'Front of House', to: '/foh-hours', path: '/foh-hours' },
-      { label: 'Benefits Eligibility', to: '/staff-hours', path: '/staff-hours' }
+      { label: 'Benefits Management', to: '/staff-hours', path: '/staff-hours' }
     ]
   },
   {
