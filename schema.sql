@@ -358,6 +358,7 @@ CREATE TABLE benefit_elections (
   dental_tier    TEXT CHECK (dental_tier IN ('employee', 'two', 'children', 'family')),
   from_month     INTEGER NOT NULL DEFAULT 1 CHECK (from_month BETWEEN 1 AND 12),
   updated_at     TEXT NOT NULL,
+  waived         INTEGER NOT NULL DEFAULT 0, -- 1 = declined the plan (no tiers); migration 0036
   PRIMARY KEY (year, employee_guid)
 );
 

@@ -230,26 +230,13 @@ export default defineEventHandler(() => {
   const fullTimeAll = hourly.filter(e => qualifiesOnHours(e) && !upcoming.some(u => u.guid === e.guid))
   const partTime = hourly.filter(e => !qualifiesOnHours(e))
 
-  // Every eligible person has an enrollment status: no mark means TBD (a new
-  // qualifier we haven't resolved), otherwise enrolled / declined / canceled.
-  // A mark on someone who isn't currently eligible (part-time) is ignored.
-  type Status = 'tbd' | 'enrolled' | 'declined' | 'canceled'
-  const marks = new Map(
-    (db.prepare('SELECT employee_guid AS guid, status, note FROM benefits_enrollment_status').all() as
-      { guid: string; status: Exclude<Status, 'tbd'>; note: string | null }[]).map(m => [m.guid, m])
-  )
-  const statusOf = (guid: string): Status => marks.get(guid)?.status ?? 'tbd'
-
-  // One shape for everyone eligible. Salaried rows carry no hours (their clock-ins
-  // aren't a dependable measure), so those fields are simply absent for them.
+  // Everyone eligible now, by name. Enrollment is tracked per plan year on the group plan
+  // (benefit_elections, 2027 on); the old ICHRA-era marks (benefits_enrollment_status) are no
+  // longer read (2026-12-13).
   const eligible = [
-    ...salariedAll.map(e => ({ guid: e.guid, name: e.name, eligibility: 'salaried' as const, status: statusOf(e.guid), note: marks.get(e.guid)?.note ?? null })),
-    ...fullTimeAll.map(e => ({ ...e, status: statusOf(e.guid), note: marks.get(e.guid)?.note ?? null }))
-  ]
-  const tbd = eligible.filter(e => e.status === 'tbd')
-  const enrolled = eligible.filter(e => e.status === 'enrolled')
-  const notEnrolled = eligible.filter(e => e.status === 'declined' || e.status === 'canceled')
-    .sort((a, b) => a.name.localeCompare(b.name))
+    ...salariedAll.map(e => ({ guid: e.guid, name: e.name, eligibility: 'salaried' as const, avgPerWeek: null as number | null, recentAutoClockOutShifts: 0 })),
+    ...fullTimeAll.map(e => ({ guid: e.guid, name: e.name, eligibility: e.eligibility, avgPerWeek: e.avgPerWeek as number | null, recentAutoClockOutShifts: e.recentAutoClockOutShifts }))
+  ].sort((a, b) => a.name.localeCompare(b.name))
 
   return {
     ...base,
@@ -258,9 +245,7 @@ export default defineEventHandler(() => {
     windowEnd,
     coverageDays,
     dataGap,
-    tbd,
-    enrolled,
-    notEnrolled,
+    eligible,
     upcoming,
     waitingPeriodDays: WAITING_PERIOD_DAYS,
     partTime,

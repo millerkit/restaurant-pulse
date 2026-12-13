@@ -1,9 +1,9 @@
 // Saves one person's group plan coverage for a plan year (2026-12-12). Both tiers null removes the
-// row. Re-prices the budget's benefit lines right away (server/utils/group-benefits.ts).
+// row, unless waived: a waived person keeps a row with no tiers (2026-12-13); picking a tier clears it. Re-prices the budget's benefit lines right away (server/utils/group-benefits.ts).
 import { DENTAL_TIERS, MEDICAL_TIERS, type DentalTier, type MedicalTier } from '#shared/utils/group-benefits'
 import { refreshForecastsAfterChange } from '../../utils/capacity-forecast'
 
-type Body = { year: number, guid: string, medicalTier: MedicalTier | null, dentalTier: DentalTier | null, fromMonth?: number }
+type Body = { year: number, guid: string, medicalTier: MedicalTier | null, dentalTier: DentalTier | null, fromMonth?: number, waived?: boolean }
 
 export default defineEventHandler(async (event) => {
   const b = await readBody<Body>(event)
@@ -22,16 +22,18 @@ export default defineEventHandler(async (event) => {
   if (!db.prepare('SELECT 1 FROM toast_employees WHERE guid = ?').get(b.guid)) {
     throw createError({ statusCode: 404, statusMessage: 'Unknown employee' })
   }
-  if (b.medicalTier == null && b.dentalTier == null) {
+  const hasTier = b.medicalTier != null || b.dentalTier != null
+  const waived = !hasTier && b.waived === true
+  if (!hasTier && !waived) {
     db.prepare('DELETE FROM benefit_elections WHERE year = ? AND employee_guid = ?').run(b.year, b.guid)
   } else {
     db.prepare(`
-      INSERT INTO benefit_elections (year, employee_guid, medical_tier, dental_tier, from_month, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO benefit_elections (year, employee_guid, medical_tier, dental_tier, from_month, waived, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (year, employee_guid) DO UPDATE SET
         medical_tier = excluded.medical_tier, dental_tier = excluded.dental_tier,
-        from_month = excluded.from_month, updated_at = excluded.updated_at
-    `).run(b.year, b.guid, b.medicalTier ?? null, b.dentalTier ?? null, fromMonth, new Date().toISOString())
+        from_month = excluded.from_month, waived = excluded.waived, updated_at = excluded.updated_at
+    `).run(b.year, b.guid, b.medicalTier ?? null, b.dentalTier ?? null, fromMonth, waived ? 1 : 0, new Date().toISOString())
   }
   refreshForecastsAfterChange(db, useRuntimeConfig().qbo?.syncTimeZone)
   return { ok: true }

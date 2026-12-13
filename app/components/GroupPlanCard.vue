@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// The group health plan on Benefits Management (2026-12-12): each person's medical and dental
-// coverage for the plan year and what the company pays. Saving re-prices the budget's benefit
+// The group health plan on Benefits Management (2026-12-12): who is eligible for the plan year, each
+// person's medical and dental coverage (or that they waived it), and what the company pays. Since
+// 2026-12-13 this is the page's only enrollment record (the ICHRA-era TBD/Enrolled/Declined marks are gone). Saving re-prices the budget's benefit
 // lines (6062 medical, 6061 dental; the ICHRA lines 6065/6066 go to $0), see
 // server/utils/group-benefits.ts. Rates and the company's share are edited at the bottom.
 import { DENTAL_TIERS, MEDICAL_TIERS, TIER_LABELS, electionMonthly, planMonthlyTotals, type DentalTier, type GroupPlan, type MedicalTier } from '#shared/utils/group-benefits'
@@ -8,7 +9,7 @@ import { DENTAL_TIERS, MEDICAL_TIERS, TIER_LABELS, electionMonthly, planMonthlyT
 type Person = { guid: string, name: string, basis: string, eligibleOn?: string | null }
 const props = defineProps<{ eligible: Person[], upcoming: Person[] }>()
 
-type Election = { guid: string, name: string, left: boolean, medicalTier: MedicalTier | null, dentalTier: DentalTier | null, fromMonth: number }
+type Election = { guid: string, name: string, left: boolean, medicalTier: MedicalTier | null, dentalTier: DentalTier | null, fromMonth: number, waived: boolean }
 type PlanData = { plan: GroupPlan | null, elections: Election[], ichraMonthly: number, thisYear: number, accounts?: { medical: string, dental: string, ichra: string[] } }
 
 const { data, refresh } = await useFetch<PlanData>('/api/benefits/group-plan', { lazy: true })
@@ -33,8 +34,27 @@ const rows = computed(() => {
   for (const e of data.value?.elections ?? []) {
     add({ guid: e.guid, name: e.name, basis: '' }, e.left ? '⚠ No longer in Toast' : '⚠ Not eligible on hours now')
   }
-  const covered = (r: typeof out[number]) => !!(r.election?.medicalTier || r.election?.dentalTier)
-  return out.sort((a, b) => Number(covered(b)) - Number(covered(a)) || a.name.localeCompare(b.name))
+  return out.sort((a, b) => a.name.localeCompare(b.name))
+})
+
+const isEnrolled = (e: Election | null | undefined) => !!(e?.medicalTier || e?.dentalTier)
+type Status = 'enrolled' | 'waived' | 'tbd'
+const statusOf = (e: Election | null | undefined): Status => isEnrolled(e) ? 'enrolled' : e?.waived ? 'waived' : 'tbd'
+
+// The quick view: eligible now, and where each person stands.
+const counts = computed(() => {
+  const eligibleNow = new Set(props.eligible.map(p => p.guid))
+  const all = rows.value
+  const enrolled = all.filter(r => statusOf(r.election) === 'enrolled')
+  return {
+    eligible: eligibleNow.size,
+    upcoming: props.upcoming.filter(p => !eligibleNow.has(p.guid)).length,
+    enrolled: enrolled.length,
+    medical: enrolled.filter(r => r.election?.medicalTier).length,
+    dental: enrolled.filter(r => r.election?.dentalTier).length,
+    waived: all.filter(r => statusOf(r.election) === 'waived').length,
+    tbd: all.filter(r => eligibleNow.has(r.guid) && statusOf(r.election) === 'tbd').length
+  }
 })
 
 function formatDate(s: string) {
@@ -50,9 +70,9 @@ function costOf(e: Election | null) {
 const totals = computed(() => {
   const plan = data.value?.plan
   if (!plan) return null
-  const t = planMonthlyTotals(plan, data.value!.elections, plan.year)
+  const t = planMonthlyTotals(plan, data.value!.elections, plan.year) // waived rows have no tiers, so cost nothing
   const year = t.medical.reduce((s, v) => s + v, 0) + t.dental.reduce((s, v) => s + v, 0)
-  const people = data.value!.elections.length
+  const people = data.value!.elections.filter(e => isEnrolled(e)).length
   const fee = people ? plan.monthlyFee : 0
   const medical = data.value!.elections.reduce((s, e) => s + electionMonthly(plan, e).medical, 0) + fee
   const full = medical + data.value!.elections.reduce((s, e) => s + electionMonthly(plan, e).dental, 0)
@@ -61,13 +81,14 @@ const totals = computed(() => {
 
 const saving = ref(false)
 const error = ref('')
-async function saveElection(guid: string, patch: Partial<Pick<Election, 'medicalTier' | 'dentalTier' | 'fromMonth'>>) {
+async function saveElection(guid: string, patch: Partial<Pick<Election, 'medicalTier' | 'dentalTier' | 'fromMonth' | 'waived'>>) {
   const plan = data.value?.plan
   if (!plan) return
   const cur = byGuid.value.get(guid)
   const body = {
     year: plan.year, guid,
     medicalTier: cur?.medicalTier ?? null, dentalTier: cur?.dentalTier ?? null, fromMonth: cur?.fromMonth ?? 1,
+    waived: cur?.waived ?? false,
     ...patch
   }
   saving.value = true
@@ -82,6 +103,7 @@ async function saveElection(guid: string, patch: Partial<Pick<Election, 'medical
   }
 }
 const tierValue = (ev: Event) => ((ev.target as HTMLSelectElement).value || null) as any
+const onWaivedChange = (guid: string, ev: Event) => saveElection(guid, { waived: (ev.target as HTMLSelectElement).value === 'waived' })
 
 // Rates editor: a draft copy of the plan's premiums and shares.
 const draft = ref<GroupPlan | null>(null)
@@ -106,8 +128,8 @@ async function saveRates() {
 <template>
   <section v-if="data?.plan && totals">
     <div class="section-head">
-      <div class="section-label">{{ data.plan.year }} Group Plan · What the Company Pays</div>
-      <div class="section-note">{{ data.plan.medicalName }} and {{ data.plan.dentalName }}. Feeds the {{ data.plan.year }} budget's Employer Group Health and Dental Insurance lines ({{ data.accounts?.medical }}, {{ data.accounts?.dental }}); the ICHRA lines go to $0.</div>
+      <div class="section-label">{{ data.plan.year }} Health Benefits · Eligibility and Enrollment</div>
+      <div class="section-note">{{ data.plan.medicalName }} and {{ data.plan.dentalName }} · company share feeds the budget's {{ data.accounts?.medical }} and {{ data.accounts?.dental }}</div>
     </div>
 
     <div v-if="error" class="drill-card" role="alert">
@@ -117,28 +139,39 @@ async function saveRates() {
 
     <div class="stats">
       <div class="stat">
+        <span class="stat-label">Eligible</span>
+        <span class="stat-value">{{ counts.eligible }}</span>
+        <span class="stat-note">{{ counts.upcoming ? `+${counts.upcoming} in waiting period` : 'eligible now' }}</span>
+      </div>
+      <div class="stat good">
+        <span class="stat-label">Enrolled</span>
+        <span class="stat-value"><span class="stat-mark">✓</span>{{ counts.enrolled }}</span>
+        <span class="stat-note">{{ counts.medical }} medical · {{ counts.dental }} dental</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Waived</span>
+        <span class="stat-value">{{ counts.waived }}</span>
+        <span class="stat-note">declined the plan</span>
+      </div>
+      <div class="stat" :class="{ concern: counts.tbd }">
+        <span class="stat-label">Not decided yet</span>
+        <span class="stat-value"><span v-if="counts.tbd" class="stat-mark">⚠</span>{{ counts.tbd }}</span>
+        <span class="stat-note">{{ counts.tbd ? 'eligible, no choice recorded' : 'everyone has decided' }}</span>
+      </div>
+      <div class="stat">
         <span class="stat-label">Company pays a month</span>
         <span class="stat-value">{{ fmt(totals.full) }}</span>
-        <span class="stat-note">{{ totals.people }} {{ totals.people === 1 ? 'person' : 'people' }} · medical {{ fmt(totals.medical) }}, dental {{ fmt(totals.dental) }}</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">For {{ data.plan.year }}</span>
-        <span class="stat-value">{{ fmt(totals.year) }}</span>
-        <span class="stat-note">{{ totals.partYear ? 'Some people start after January' : 'Twelve months' }} · each paid the month before</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">ICHRA today</span>
-        <span class="stat-value">{{ fmt(data.ichraMonthly) }}</span>
-        <span class="stat-note">a month with PeopleKeep · {{ totals.full >= data.ichraMonthly ? '▲' : '▼' }} {{ fmt(Math.abs(totals.full - data.ichraMonthly)) }} a month on the group plan</span>
+        <span class="stat-note">{{ fmt(totals.year) }} for {{ data.plan.year }} · paid a month ahead</span>
       </div>
     </div>
 
     <div class="pl-table-card">
       <table class="pl-table">
-        <caption>Group plan coverage by person</caption>
+        <caption>Eligibility and group plan coverage by person</caption>
         <thead>
           <tr>
             <th scope="col">Employee</th>
+            <th scope="col" class="text-cell">Status</th>
             <th scope="col" class="text-cell">Medical</th>
             <th scope="col" class="text-cell">Dental</th>
             <th scope="col" class="text-cell">Starts</th>
@@ -146,11 +179,18 @@ async function saveRates() {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in rows" :key="r.guid" :class="{ off: !(r.election?.medicalTier || r.election?.dentalTier) }">
+          <tr v-for="r in rows" :key="r.guid" :class="{ off: statusOf(r.election) === 'waived' }">
             <th scope="row">
               {{ r.name }}
-              <span v-if="r.note || r.basis" class="hint">{{ r.note ?? r.basis }}</span>
+              <span v-if="r.note || r.basis" class="hint">{{ [r.note, r.basis].filter(Boolean).join(' · ') }}</span>
             </th>
+            <td class="text-cell">
+              <span v-if="statusOf(r.election) === 'enrolled'" class="chip good">✓ Enrolled</span>
+              <select v-else class="tier-select" :disabled="saving" :value="statusOf(r.election)" :aria-label="`Enrollment for ${r.name}`" @change="onWaivedChange(r.guid, $event)">
+                <option value="tbd">⚠ Not decided</option>
+                <option value="waived">Waived</option>
+              </select>
+            </td>
             <td class="text-cell">
               <select class="tier-select" :disabled="saving" :aria-label="`Medical coverage for ${r.name}`" @change="saveElection(r.guid, { medicalTier: tierValue($event) })">
                 <option value="" :selected="!r.election?.medicalTier">None</option>
@@ -164,13 +204,13 @@ async function saveRates() {
               </select>
             </td>
             <td class="text-cell">
-              <select v-if="r.election" class="tier-select" :disabled="saving" :aria-label="`First month covered for ${r.name}`" @change="saveElection(r.guid, { fromMonth: Number(($event.target as HTMLSelectElement).value) })">
-                <option v-for="(m, i) in MONTHS" :key="m" :value="i + 1" :selected="r.election.fromMonth === i + 1">{{ m }}</option>
+              <select v-if="isEnrolled(r.election)" class="tier-select" :disabled="saving" :aria-label="`First month covered for ${r.name}`" @change="saveElection(r.guid, { fromMonth: Number(($event.target as HTMLSelectElement).value) })">
+                <option v-for="(m, i) in MONTHS" :key="m" :value="i + 1" :selected="r.election?.fromMonth === i + 1">{{ m }}</option>
               </select>
               <span v-else class="muted">—</span>
             </td>
             <td class="amount">
-              <template v-if="r.election">
+              <template v-if="isEnrolled(r.election)">
                 {{ fmtCents(costOf(r.election).medical + costOf(r.election).dental) }}
               </template>
               <span v-else class="muted">—</span>
@@ -183,10 +223,12 @@ async function saveRates() {
             <td class="text-cell" />
             <td class="text-cell" />
             <td class="text-cell" />
+            <td class="text-cell" />
             <td class="fee-row">{{ fmtCents(totals.fee) }}</td>
           </tr>
           <tr>
             <th scope="row">Total</th>
+            <td class="text-cell" />
             <td class="text-cell" />
             <td class="text-cell" />
             <td class="text-cell" />

@@ -7559,3 +7559,20 @@ Added a second cash short column (after the plan): cashStillShort − (stillShor
 
 Kit asked whether NYE revenue was coded to January (it was not: NYE 2024/2025 JEs are dated Dec 31, prepaid tickets recognized from 2460 that day). The Jan 11, 2025 catering event ($13,440 check) is coded to 4220/4230/4240, outside core. The same night's POS journal had a $2,000 buyout-deposit redemption (2410) in core, undated as a special night; 2025 can't be dated in the app and Kit won't clean it up. Decision: the page measures busy vs. slow by **guests per night** (the covers index, which already drops party nights over 1.75x the month's median, no dating needed); sales per night removed from the headline, chart and table. Spend per guest stays as a second row. `seasonHeadline(covers, spend)` in `app/utils/seasonalTrends.ts`; `/api/capacity/history` still returns `revenueSeries` (unused by the page).
 Same day, Kit also dropped the Spend per guest row (May +21% looked suspicious: event dollars in core skew a month with only 1-2 years of data). Page is guests per night only; `seasonHeadline(covers)`; the API still returns `spendSeries`/`revenueSeries`.
+
+## 2026-12-13 — Benefits Management simplified to 2027 enrollment
+
+Kit: only 2027 eligibility and enrollment need tracking; remove the special TBD section (it only held Erin, a salaried
+owner with no ICHRA mark); add a quick count of eligible, enrolled and waived.
+- Removed the ICHRA-era Enrollment TBD / Enrolled / Not Enrolled sections and the Upcoming Eligibility table, and
+  `POST /api/staff-hours/enrollment`. `/api/staff-hours` now returns one `eligible` list (name, basis, avg hrs, recent
+  auto clock-outs) instead of `tbd`/`enrolled`/`notEnrolled`. `benefits_enrollment_status` stays in the database, unread.
+- `GroupPlanCard.vue` is the page's one enrollment table: everyone eligible now and in the waiting period (hint: basis or
+  "Eligible <date>"), sorted by name, with a Status column (✓ Enrolled when a tier is saved; otherwise a select of
+  ⚠ Not decided / Waived), medical, dental, first month and company cost. Tiles: Eligible (+ waiting period), Enrolled
+  (medical/dental counts), Waived, Not decided yet (⚠ when > 0), Company pays a month (with the year). The ICHRA
+  comparison tile was dropped.
+- Migration 0036 adds `benefit_elections.waived`. A waived row has no tiers, so `loadElections` (budget) ignores it;
+  picking a tier clears it; the broker fee counts only when someone is enrolled.
+- Part-time people fold into a closed "Not eligible · part-time" list; the method note is one line.
+- Typecheck count unchanged (234). Browser check not done in-session (local Basic Auth).

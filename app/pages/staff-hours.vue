@@ -22,10 +22,7 @@ type EmployeeRow = {
   recentAutoClockOutShifts: number
   recentAutoClockOutHours: number
 }
-type Status = 'tbd' | 'enrolled' | 'declined' | 'canceled'
-type SalariedEligible = { guid: string, name: string, eligibility: 'salaried', status: Status, note: string | null }
-type HourlyEligible = EmployeeRow & { status: Status, note: string | null }
-type EligibleRow = SalariedEligible | HourlyEligible
+type EligibleRow = { guid: string, name: string, eligibility: 'salaried' | 'hours' | 'grandfathered', avgPerWeek: number | null, recentAutoClockOutShifts: number }
 type StaffHours =
   | { hasData: false, threshold: number, windowDays: number }
   | {
@@ -36,10 +33,7 @@ type StaffHours =
     windowEnd: string
     coverageDays: number
     dataGap: boolean
-    fullTime: EmployeeRow[]
-    tbd: EligibleRow[]
-    enrolled: EligibleRow[]
-    notEnrolled: EligibleRow[]
+    eligible: EligibleRow[]
     upcoming: (EmployeeRow & { daysUntilEligible: number })[]
     waitingPeriodDays: number
     partTime: EmployeeRow[]
@@ -72,46 +66,14 @@ function fmtVsLine(v: number, threshold: number) {
   return diff >= 0 ? `+${s}` : `−${s}`
 }
 
-// Enrollment decisions. Eligible people with no decision are TBD (shown at the
-// top); marking them Enrolled, Declined or Canceled moves them, and setting a
-// row back to TBD clears the mark.
-const saving = ref(false)
-const saveError = ref('')
-async function saveEnrollment(guid: string, status: Exclude<Status, 'tbd'> | null, note?: string) {
-  saving.value = true
-  saveError.value = ''
-  try {
-    await $fetch('/api/staff-hours/enrollment', { method: 'POST', body: { guid, status, ...(note === undefined ? {} : { note }) } })
-    await refresh()
-  } catch (err: any) {
-    saveError.value = err?.data?.statusMessage || err?.message || "Couldn't save"
-    // The dropdown already shows the choice that just failed; reload so it
-    // goes back to what's actually stored.
-    await refresh().catch(() => {})
-  } finally {
-    saving.value = false
-  }
-}
-function onEnrollmentChange(guid: string, ev: Event) {
-  const v = (ev.target as HTMLSelectElement).value as Status
-  return saveEnrollment(guid, v === 'tbd' ? null : v)
-}
-function onNoteChange(row: EligibleRow, ev: Event) {
-  const v = (ev.target as HTMLInputElement).value
-  if (row.status === 'tbd' || v.trim() === (row.note ?? '')) return
-  return saveEnrollment(row.guid, row.status, v)
+function autoClockOutNote(n: number) {
+  return n ? `⚠ ${n} auto clock-out${n === 1 ? '' : 's'} in the last 7 days, check Toast` : ''
 }
 function basisLabel(r: EligibleRow) {
   if (r.eligibility === 'salaried') return 'Salaried'
   if (r.eligibility === 'grandfathered') return 'Grandfathered'
-  return `Full-time · ${fmtHours(r.avgPerWeek)} hrs/week`
+  return [`Full-time · ${fmtHours(r.avgPerWeek ?? 0)} hrs/week`, autoClockOutNote(r.recentAutoClockOutShifts)].filter(Boolean).join(' · ')
 }
-const notEnrolledNote = computed(() => {
-  const rows = data.value && data.value.hasData ? data.value.notEnrolled : []
-  const declined = rows.filter(r => r.status === 'declined').length
-  const canceled = rows.length - declined
-  return `${rows.length} ${rows.length === 1 ? 'person' : 'people'} · ${declined} declined, ${canceled} canceled`
-})
 
 function basisHint(e: { basis: string, measuredDays: number, measuredFrom: string | null, measuredTo: string | null }) {
   if (e.basis === 'first90') return `Average over first 90 days, ${formatDate(e.measuredFrom ?? '')} – ${formatDate(e.measuredTo ?? '', true)}`
@@ -126,41 +88,20 @@ function peopleLabel(n: number) {
 function averageOf(rows: EmployeeRow[]) {
   return rows.reduce((sum, r) => sum + r.avgPerWeek, 0) / (rows.length || 1)
 }
-const eligibleSections = computed(() => {
-  const d = data.value
-  if (!d || !d.hasData) return []
-  const hourly = d.enrolled.filter((r): r is HourlyEligible => r.eligibility === 'hours')
-  return [
-    {
-      key: 'tbd',
-      label: 'Health Benefits Eligible · Enrollment TBD',
-      note: `${peopleLabel(d.tbd.length)} · eligible, no enrollment decision recorded yet`,
-      rows: d.tbd,
-      attention: true
-    },
-    {
-      key: 'enrolled',
-      label: 'Health Benefits Eligible · Enrolled',
-      note: `${peopleLabel(d.enrolled.length)}${hourly.length ? ` · hourly average ${averageOf(hourly).toFixed(1)} hrs/week (excludes salaried and grandfathered)` : ''}`,
-      rows: d.enrolled,
-      attention: false
-    }
-  ]
-})
-// People for the group plan card: everyone eligible now, then those in the waiting period.
+// People for the plan card: everyone eligible now, then those in the waiting period.
 const planEligible = computed(() => {
   const d = data.value
   if (!d || !d.hasData) return []
-  return [...d.tbd, ...d.enrolled, ...d.notEnrolled].map(e => ({ guid: e.guid, name: e.name, basis: basisLabel(e) }))
+  return d.eligible.map(e => ({ guid: e.guid, name: e.name, basis: basisLabel(e) }))
 })
 const planUpcoming = computed(() => {
   const d = data.value
   if (!d || !d.hasData) return []
-  return d.upcoming.map(e => ({ guid: e.guid, name: e.name, basis: '', eligibleOn: e.eligibleOn }))
+  return d.upcoming.map(e => ({ guid: e.guid, name: e.name, basis: `${fmtHours(e.avgPerWeek)} hrs/week so far`, eligibleOn: e.eligibleOn }))
 })
 const partTimeNote = computed(() => {
   const d = data.value
-  if (!d || !d.hasData || !d.partTime.length) return 'No one in this group'
+  if (!d || !d.hasData || !d.partTime.length) return 'no one'
   return `${peopleLabel(d.partTime.length)} · average ${averageOf(d.partTime).toFixed(1)} hrs/week`
 })
 </script>
@@ -199,146 +140,10 @@ const partTimeNote = computed(() => {
           <span class="quiet-note">No active Toast employee matches: {{ data.unmatchedSalaried.join(', ') }}. Check the name in Settings › Benefits eligibility rules.</span>
         </section>
 
-        <div v-if="saveError" class="save-error" role="alert">
-          <span class="chip critical">✕ Not saved</span>
-          <span class="quiet-note">{{ saveError }}</span>
-          <button type="button" class="dismiss" @click="saveError = ''">Dismiss</button>
-        </div>
-
         <GroupPlanCard :eligible="planEligible" :upcoming="planUpcoming" />
 
-        <template v-for="g in eligibleSections" :key="g.key">
-          <section v-if="g.rows.length || !g.attention">
-            <div class="section-head">
-              <div class="section-label">
-                {{ g.label }}
-                <span v-if="g.attention" class="chip good tag">● Needs follow-up</span>
-              </div>
-              <div class="section-note">{{ g.note }}</div>
-            </div>
-            <div v-if="g.rows.length" class="pl-table-card" :class="{ attention: g.attention }">
-              <table class="pl-table">
-                <caption>{{ g.label }}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Employee</th>
-                    <th scope="col">Avg hrs/week</th>
-                    <th scope="col">vs. {{ data.threshold }}</th>
-                    <th scope="col">Enrollment</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="e in g.rows" :key="e.guid">
-                    <th scope="row">
-                      {{ e.name }}
-                      <span v-if="e.eligibility === 'grandfathered'" class="chip good tag">✓ Grandfathered</span>
-                      <template v-if="e.eligibility === 'hours'">
-                        <span v-if="e.basis !== 'trailing'" class="hint">{{ basisHint(e) }}</span>
-                        <span v-if="e.recentAutoClockOutShifts" class="hint">
-                          ⚠ {{ e.recentAutoClockOutShifts }} auto clock-out{{ e.recentAutoClockOutShifts === 1 ? '' : 's' }} in the last 7 days ({{ fmtTotal(e.recentAutoClockOutHours) }} hrs) — check Toast for a missed clock-out
-                        </span>
-                      </template>
-                    </th>
-                    <template v-if="e.eligibility === 'salaried'">
-                      <td class="amount">Salaried</td>
-                      <td class="vs-line">Salaried</td>
-                    </template>
-                    <template v-else>
-                      <td class="amount">{{ fmtHours(e.avgPerWeek) }}</td>
-                      <td class="vs-line">{{ fmtVsLine(e.avgPerWeek, data.threshold) }}</td>
-                    </template>
-                    <td>
-                      <select class="enroll-select" :disabled="saving" :value="e.status" aria-label="Enrollment status" @change="onEnrollmentChange(e.guid, $event)">
-                        <option value="tbd">TBD</option>
-                        <option value="enrolled">Enrolled</option>
-                        <option value="declined">Declined</option>
-                        <option value="canceled">Canceled</option>
-                      </select>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div v-else class="drill-card">
-              <span class="chip good">✓ Eligible</span>
-              <span class="quiet-note">No one is marked enrolled yet.</span>
-            </div>
-          </section>
-        </template>
-
-        <section v-if="data.notEnrolled.length">
-          <div class="section-head">
-            <div class="section-label">Health Benefits Eligible · Not Enrolled</div>
-            <div class="section-note">{{ notEnrolledNote }}</div>
-          </div>
-          <div class="pl-table-card">
-            <table class="pl-table">
-              <caption>Employees eligible for health benefits who are not enrolled</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Employee</th>
-                  <th scope="col" class="text-cell">Status</th>
-                  <th scope="col" class="text-cell">Eligible as</th>
-                  <th scope="col" class="text-cell">Note</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="e in data.notEnrolled" :key="e.guid">
-                  <th scope="row">{{ e.name }}</th>
-                  <td>
-                    <select class="enroll-select" :disabled="saving" :value="e.status" aria-label="Enrollment status" @change="onEnrollmentChange(e.guid, $event)">
-                      <option value="tbd">TBD</option>
-                      <option value="enrolled">Enrolled</option>
-                      <option value="declined">Declined</option>
-                      <option value="canceled">Canceled</option>
-                    </select>
-                  </td>
-                  <td class="text-cell">{{ basisLabel(e) }}</td>
-                  <td class="text-cell">
-                    <input class="note-input" type="text" maxlength="500" placeholder="e.g. non-payment, missing documents" :value="e.note ?? ''" :disabled="saving" aria-label="Note" @change="onNoteChange(e, $event)">
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section v-if="data.upcoming.length">
-          <div class="section-head">
-            <div class="section-label">Upcoming Eligibility · Waiting Period</div>
-            <div class="section-note">Averaging {{ data.threshold }}+ hours a week, but not yet {{ data.waitingPeriodDays }} days since their start date. They move to the eligible list on the date shown.</div>
-          </div>
-          <div class="pl-table-card">
-            <table class="pl-table">
-              <caption>Employees averaging full-time hours who become eligible after the waiting period</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Employee</th>
-                  <th scope="col">Avg hrs/week</th>
-                  <th scope="col">Start date</th>
-                  <th scope="col">Eligible on</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="e in data.upcoming" :key="e.guid">
-                  <th scope="row">
-                    {{ e.name }}
-                    <span class="hint">{{ e.measuredDays }} days in · {{ e.daysUntilEligible }} day{{ e.daysUntilEligible === 1 ? '' : 's' }} to go</span>
-                  </th>
-                  <td class="amount">{{ fmtHours(e.avgPerWeek) }}</td>
-                  <td>{{ formatDate(e.startDate ?? '', true) }}</td>
-                  <td class="amount">{{ formatDate(e.eligibleOn ?? '', true) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section>
-          <div class="section-head">
-            <div class="section-label">Not Health Benefits Eligible · Part-time</div>
-            <div class="section-note">{{ partTimeNote }}</div>
-          </div>
+        <details class="part-time">
+          <summary>Not eligible · part-time <span class="muted">{{ partTimeNote }}</span></summary>
           <div v-if="data.partTime.length" class="pl-table-card">
             <table class="pl-table">
               <caption>Part-time employees, not eligible for health benefits</caption>
@@ -354,9 +159,7 @@ const partTimeNote = computed(() => {
                   <th scope="row">
                     {{ e.name }}
                     <span v-if="e.basis !== 'trailing'" class="hint">{{ basisHint(e) }}</span>
-                    <span v-if="e.recentAutoClockOutShifts" class="hint">
-                      ⚠ {{ e.recentAutoClockOutShifts }} auto clock-out{{ e.recentAutoClockOutShifts === 1 ? '' : 's' }} in the last 7 days ({{ fmtTotal(e.recentAutoClockOutHours) }} hrs) — check Toast for a missed clock-out
-                    </span>
+                    <span v-if="e.recentAutoClockOutShifts" class="hint">{{ autoClockOutNote(e.recentAutoClockOutShifts) }}</span>
                   </th>
                   <td class="amount">{{ fmtHours(e.avgPerWeek) }}</td>
                   <td class="vs-line">{{ fmtVsLine(e.avgPerWeek, data.threshold) }}</td>
@@ -364,15 +167,11 @@ const partTimeNote = computed(() => {
               </tbody>
             </table>
           </div>
-          <div v-else class="drill-card">
-            <span class="chip warning">Under {{ data.threshold }} hrs/week</span>
-            <span class="quiet-note">No one in this group for this window.</span>
-          </div>
-        </section>
+        </details>
 
         <div class="method-note">
           <strong>How this is calculated.</strong>
-          Hours are Toast time-entry hours (regular + overtime). Following the plan wording, a person's average is their total hours over their first {{ data.waitingPeriodDays }} days from their first Toast shift, divided by those days in weeks; it stays fixed once the {{ data.waitingPeriodDays }} days are done. Someone still inside it shows their average so far, and no average in their first week. Anyone whose start we didn't see in the synced data is measured over the last {{ data.windowDays }} days instead. Full-time means averaging at least {{ data.threshold }} hours a week. Someone averaging full-time so far but under {{ data.waitingPeriodDays }} days since their first Toast shift sits in Upcoming Eligibility with the date they qualify (start date + {{ data.waitingPeriodDays }} days); anyone whose start we didn't see is assumed to be past the wait. Every job counts. Salaried staff are always eligible for health benefits and show "Salaried" instead of hours, since their Toast clock-ins don't reliably reflect hours worked; Katie Janik is grandfathered into full-time. Former employees are left out. Everyone eligible starts as Enrollment TBD (shown at the top, shaded green) until you mark them Enrolled, Declined or Canceled; Declined and Canceled move to "Not Enrolled". A mark on someone who isn't currently eligible is ignored. Anyone else who doesn't clock in won't appear. Auto clock-outs (a forgotten clock-out Toast closes automatically, which can inflate a shift) are only flagged when one happened in the last 7 days; older ones are assumed fixed in payroll. Employees are listed by their name in Toast.
+          Eligible = averaging {{ data.threshold }}+ Toast hours a week over the first {{ data.waitingPeriodDays }} days from a person's first shift (the trailing {{ data.windowDays }} days if we didn't see them start); salaried and grandfathered staff always are.
           <template v-if="data.excludedLogins.length">
             Not listed, because {{ data.excludedLogins.length === 1 ? "it's a shared station login rather than a person" : "they're shared station logins rather than people" }}:
             {{ data.excludedLogins.map(l => `${l.name} (${fmtTotal(l.totalHours)} hrs)`).join(', ') }}.
@@ -394,49 +193,9 @@ const partTimeNote = computed(() => {
   padding: 4px 4px;
   overflow-x: auto;
 }
-/* "Needs follow-up" table: a green wash so newly eligible people stand out. The
-   chip beside the heading carries the same meaning in text. */
-.pl-table-card.attention {
-  background: color-mix(in srgb, var(--good) 14%, var(--surface));
-  border-color: var(--good);
-}
-.section-label .tag { margin-left: 8px; vertical-align: 1px; text-transform: none; letter-spacing: 0.02em; }
-.pl-table .text-cell, .pl-table th.text-cell { text-align: left; white-space: normal; }
-.enroll-select, .note-input {
-  font: inherit;
-  font-size: 12px;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--hair);
-  border-radius: 8px;
-  padding: 4px 8px;
-}
-.note-input { width: 100%; min-width: 200px; }
-.save-error {
-  position: sticky;
-  top: 8px;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  background: var(--surface);
-  border: 1px solid var(--critical);
-  border-radius: 12px;
-  box-shadow: var(--card-shadow);
-  padding: 10px 14px;
-}
-.save-error .dismiss {
-  margin-left: auto;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--ink-2);
-  background: none;
-  border: 1px solid var(--hair);
-  border-radius: 8px;
-  padding: 3px 9px;
-  cursor: pointer;
-}
+.part-time summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--ink-2); padding: 4px 6px; }
+.part-time summary .muted { font-weight: 500; color: var(--ink-3); margin-left: 6px; }
+.part-time .pl-table-card { margin-top: 8px; }
 table.pl-table {
   width: 100%;
   border-collapse: collapse;
@@ -477,7 +236,6 @@ table.pl-table {
   font-weight: 500;
   color: var(--ink-3);
 }
-.pl-table .tag { margin-left: 6px; vertical-align: 1px; }
 
 .drill-card {
   background: var(--surface);

@@ -12,7 +12,7 @@ export default defineEventHandler(() => {
   if (!plan) return { plan: null, elections: [], ichraMonthly: 0, thisYear }
 
   const elections = (db.prepare(`
-    SELECT b.employee_guid AS guid, b.medical_tier AS medicalTier, b.dental_tier AS dentalTier, b.from_month AS fromMonth,
+    SELECT b.employee_guid AS guid, b.medical_tier AS medicalTier, b.dental_tier AS dentalTier, b.from_month AS fromMonth, b.waived AS waived,
            e.first_name AS firstName, e.last_name AS lastName, e.chosen_name AS chosenName, e.deleted AS deleted
     FROM benefit_elections b LEFT JOIN toast_employees e ON e.guid = b.employee_guid
     WHERE b.year = ?
@@ -20,7 +20,8 @@ export default defineEventHandler(() => {
     guid: r.guid as string,
     name: [(r.chosenName || r.firstName || '').trim(), (r.lastName ?? '').trim()].filter(Boolean).join(' ') || `Unknown (${String(r.guid).slice(0, 8)})`,
     left: r.deleted === 1,
-    medicalTier: r.medicalTier, dentalTier: r.dentalTier, fromMonth: r.fromMonth as number
+    medicalTier: r.medicalTier, dentalTier: r.dentalTier, fromMonth: r.fromMonth as number,
+    waived: r.waived === 1 && !r.medicalTier && !r.dentalTier
   }))
 
   // Today's ICHRA cost, as the Staffing Plan has it (the flat monthly amounts on 6065 + 6066).
