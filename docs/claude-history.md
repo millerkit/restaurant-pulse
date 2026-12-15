@@ -7612,3 +7612,26 @@ February's rent and the last one if the sale closes in February). January keeps 
 taken out of Mar–Dec 2027 (Kit: bills are paid after the fact, so February's usage lands in March); Jan–Feb keep them.
 Checked that each month still held the seed's amount and no automatic figure before subtracting. 2027 budget net income:
 −$19.5K.
+
+## Cash Runway on Cash & Loans — 2026-12-15
+
+Kit asked for a month-by-month operating cash runway after the Jan 1 payroll / 2027 cash review. The app had only full-year
+flow figures ("cash left after loans"), never a bank balance, so it couldn't say how low checking gets.
+
+- **Inputs** (migration 0038): `cash_runway_balance` (single row: balance and its date, entered on the card) and
+  `cash_runway_items` (one-off cash by month, + in / − out: the Mass Ave sale, an owner contribution, a grant). Routes
+  `GET /api/cashflow/runway` (also gift card net by month from `gift_card_activity`), `POST runway-balance`,
+  `POST/DELETE runway-item`; owner-only by default deny.
+- **Math** (`app/utils/cashRunway.ts`, pure): per month, profit + loan interest (7020 is in net income but paid from the
+  Loan Reserve) − weekly reserve transfer × Mondays strictly after the balance date + gift card cash + items. The current
+  month counts only what is still to come: the shared month-end projection (`projectCurrentMonth`) − actual so far per leaf
+  account (`useCurrentMonthProjection` now also returns `actuals`). Later months are the budget, which for 2027 has no
+  buyouts or retail and only two events (the card says so). Gift cards: December's estimate (`remainingNet`) for the rest
+  of December; other months use last year's same month (sold − comped − redeemed) once that month is fully synced; Dec 2027
+  uses Dec 2026's sold so far + estimate. Depreciation is $0, so net income ≈ cash on this cash-basis P&L.
+- **Status**: a month end at or above one payroll (current month's budgeted labor ÷ its paychecks) is ✓, under it ▲,
+  below zero ⚠; rows tinted, always with the mark. A balance dated before this month asks for a fresh one and hides the table.
+- **Checked**: locally (sandbox data) the balance form, Monday counts (Dec 21/28 → $10K, Jan 4 → $20K, Mar 5 → $25K),
+  adding/removing an item and a bad month (400). On production's 2027 budget (before gift cards and items), the monthly
+  changes run −$21.8K Jan, +$8.2K Feb, −$17.1K Mar, −$28.2K Apr … −$19.9K Dec, −$194.7K for the year, matching the
+  shortfall after loans computed by hand. Typecheck: no errors in the new files (234 total; cashflow.vue's 2 are old).

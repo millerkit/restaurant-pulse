@@ -51,5 +51,6 @@ export function useCurrentMonthProjection(year: number, month: number, monthData
       nightly: nightly.value
     })
   })
-  return { projection, reload: load }
+  // The month's actuals so far by account (null until loaded), for callers that need projected − actual.
+  return { projection, actuals, reload: load }
 }

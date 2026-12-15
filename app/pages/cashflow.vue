@@ -495,6 +495,14 @@ async function submitPlan() {
         </div>
       </section>
 
+      <!-- Month-by-month operating cash runway from an entered checking balance (Kit, 2026-12-15). -->
+      <CashRunway
+        :this-year-budget="budgetMonthlyData"
+        :this-year="YEAR"
+        :weekly-transfer="data.yearProjection.weeklyTransferAmount"
+        :dec-estimate="decEstimate"
+      />
+
       <!-- Eastern Bank's Debt Service Coverage Ratio covenant (Loan
            Agreement §5.24) — informational tracking only, not a live
            covenant test. First tested at FY{{ data.covenantScoped.testYear }}

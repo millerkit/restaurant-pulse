@@ -1146,3 +1146,21 @@ CREATE TABLE annual_sales_plan (
   updated_at  TEXT NOT NULL,
   updated_by  TEXT
 );
+
+-- Cash runway on Cash & Loans (2026-12-15, migration 0038). The app has no feed for the operating checking account,
+-- so the owners enter its balance on a date (single row, id is always 1); the runway projects month-end balances
+-- from there (app/utils/cashRunway.ts). cash_runway_items are one-off cash in (+) or out (-) in a month (YYYY-MM):
+-- the Mass Ave sale, an owner contribution, a grant. Neither touches Net Income, the budget or the covenant.
+CREATE TABLE cash_runway_balance (
+  id          INTEGER PRIMARY KEY CHECK (id = 1),
+  as_of       TEXT NOT NULL,
+  amount      REAL NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+CREATE TABLE cash_runway_items (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  month       TEXT NOT NULL,
+  label       TEXT NOT NULL,
+  amount      REAL NOT NULL,
+  created_at  TEXT NOT NULL
+);

@@ -476,6 +476,12 @@ already follows the live forecast) and **Latest forecast** (same, but this month
 projection, food & drink cost scaled with it). Labor, opex and other income/expense stay at budget. The old Recent
 pace card and its ratio were removed as double counting. Math: `app/utils/yearOutlook.ts`. Budget accuracy now lives on
 Forecast Accuracy.
+**Cash Runway (2026-12-15, Kit; `CashRunway.vue`, math in `app/utils/cashRunway.ts`, migration 0038):** month-end operating
+checking balance from this month through next December, starting from a balance the owners enter (no bank feed for that
+account). Each month: profit (current month = projected month end − actual so far, `useCurrentMonthProjection`; later months
+= budget) + 7020 interest (paid from the reserve) − $weekly × Mondays after the balance date + gift card cash (December's
+estimate, else last year's same month) ± one-off items (`cash_runway_items`). Judged against one payroll (budgeted labor ÷
+paychecks): ✓ / ▲ under one payroll / ⚠ overdrawn. Routes `/api/cashflow/runway*` (owner-only).
 **Temporary (2026-12-08, delete after Dec 31, 2026):** a third card, "Latest forecast, without the Dec 31 payroll" (`noDec31` in `cashflow.vue`), adds one paycheck back; see history.
 
 ## Where to look
