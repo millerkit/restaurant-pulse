@@ -28,8 +28,11 @@ Benefits Eligibility → Benefits Management (2026-12-12), Cash Flow → Cash & 
 ## The business (facts the code depends on)
 
 - **Location**: Cambridge St, opened **2026-06-20** (friends & family Jun 16–19). The old **Mass Ave**
-  location closed 2026-05-30 and is being sold (lease + liquor license + equipment, ~$100K; gain budgeted
-  ~$88K, timing uncertain). Mass Ave rent posts to **7920** (other expense). Many calculations split
+  location closed 2026-05-30 and the business is being sold for **$85K** (Kit, 2026-12-15; hoped to close in
+  January 2027, more likely February). The gain (8010) is not budgeted. There is **no sublet**: 8030 Mass Ave Sublet
+  Income was zeroed for all of 2027 on 2026-12-15 (was $5K/mo). Mass Ave rent posts to **7920** (other expense), paid
+  the month before; budgeted Jan 2027 only (the February rent), $0 from February on. Mass Ave electric $450/mo and gas $25/mo
+  are folded into 6521/6522 for Jan–Feb 2027 only (bills are paid after the fact; out from March). Many calculations split
   history at the move (`NEW_LOCATION_START`, `LOCATION_MOVE_PERIODS`).
 - **Closed Mondays** (Mass Ave was also closed Sundays). Service nights are Tue–Sun. Time zone
   America/New_York.

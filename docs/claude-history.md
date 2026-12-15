@@ -7595,3 +7595,20 @@ unchanged. Set by `scripts/mark-loan-prepaid.mjs --loan=jones --due=2027-01-15 -
 `--apply`, `--clear` undoes). It only takes effect once a bank register through Dec 14 (with both withdrawals) is uploaded.
 Checked: both withdrawals in the register → Dec 15 and Jan 15 Jones dropped, Feb kept; one → Jan still a draw; register before
 Dec 14 → unchanged. Typecheck errors in cashflow.get.ts unchanged (12). Applied locally.
+
+
+## Mass Ave: sale instead of sublet — 2026-12-15
+
+Kit: the Mass Ave business is being sold for $85K (earlier estimate ~$100K), hoped to close in January 2027 but more
+likely February. No sublet is coming, so the 2027 budget's 8030 Mass Ave Sublet Income ($5,000/mo, entered 2026-11-02 in
+`seed-2027-budget-extras.mjs`'s inputs) was set to $0 for all 12 months in production through the app's own
+`POST /api/budget/targets` (account id 236 there). 2027 budget net income went from about +$3.3K to −$56.7K. The sale gain
+(8010) stays unbudgeted. Mass Ave rent (7920, $2,950/mo) is still budgeted all of 2027. Context: on budget, 2027 principal
+is $175.9K against that net income, so cash after loans is about −$232K before gift cards and the sale proceeds.
+
+Same day: Mass Ave rent (7920) set to $0 for Feb–Dec 2027 (Kit; rent is paid the month before, so January's check is
+February's rent and the last one if the sale closes in February). January keeps $2,950. 2027 budget net income: −$24.3K
+(from −$56.7K). The seed's Mass Ave utility baselines (electric $450/mo folded into 6521, gas $25/mo into 6522) were then
+taken out of Mar–Dec 2027 (Kit: bills are paid after the fact, so February's usage lands in March); Jan–Feb keep them.
+Checked that each month still held the seed's amount and no automatic figure before subtracting. 2027 budget net income:
+−$19.5K.
