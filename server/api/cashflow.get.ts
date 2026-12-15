@@ -13,7 +13,7 @@ import { estimateDecemberGiftCards, type DecemberGiftCardEstimate, type GiftCard
 // 2026-08-11: a single in-progress month's accrued loan interest isn't
 // posted until month-end, so a partial month never had a meaningful number
 // to show here.
-type LoanRow = { loan_key: string, lender: string, payment_date: string, payment_type: 'catch_up' | 'regular', interest: number, principal: number, total_payment: number }
+type LoanRow = { loan_key: string, lender: string, payment_date: string, payment_type: 'catch_up' | 'regular', interest: number, principal: number, total_payment: number, withdrawn_on?: string | null }
 type ReserveTransferRow = { id: number, transfer_date: string, amount: number, note: string | null, source?: string }
 
 // From this date on, the SBA loan's monthly payment is routed through the 1005
@@ -104,7 +104,10 @@ const PRE_OPENING_NONCASH_ADJUSTMENTS: { accountNumber: string, label: string, f
 // it was really ~$5K ahead, 2026-12-10). Returns the rows still to leave the
 // account: each one matched by a same-amount withdrawal in `transfersToDate`
 // (the register, as of the projection date) within PREPAID_WINDOW_DAYS before
-// its due date is dropped. A transfer settles one row only.
+// its due date is dropped. A transfer settles one row only. A row marked
+// paid early (withdrawn_on, scripts/mark-loan-prepaid.mjs) matches a
+// same-amount withdrawal from that date on instead: the duplicate Jones
+// payment of 2026-12-14 was applied to the Jan 15, 2027 installment.
 const PREPAID_WINDOW_DAYS = 10
 function rowsNotYetWithdrawn(rows: LoanRow[], transfersToDate: ReserveTransferRow[]): LoanRow[] {
   const withdrawals = transfersToDate.filter(t => t.amount < 0).map(t => ({ ...t, used: false }))
@@ -114,7 +117,9 @@ function rowsNotYetWithdrawn(rows: LoanRow[], transfersToDate: ReserveTransferRo
     const hit = withdrawals.find((t) => {
       if (t.used || Math.abs(-t.amount - r.total_payment) > 0.01) return false
       const age = (due - Date.parse(`${t.transfer_date}T00:00:00Z`)) / dayMs
-      return age >= 0 && age <= PREPAID_WINDOW_DAYS
+      if (age < 0) return false
+      if (r.withdrawn_on) return t.transfer_date >= r.withdrawn_on
+      return age <= PREPAID_WINDOW_DAYS
     })
     if (hit) hit.used = true
     return !hit

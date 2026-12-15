@@ -594,6 +594,11 @@ CREATE TABLE loan_schedule (
   interest       REAL NOT NULL,
   principal      REAL NOT NULL,
   total_payment  REAL NOT NULL,
+  -- Set when the installment left the Loan Reserve early (outside the usual few days before its due
+  -- date), e.g. the duplicate Jones payment of 2026-12-14 applied to the Jan 15, 2027 installment.
+  -- Cash & Loans matches it to a same-amount register withdrawal on/after this date. payment_date
+  -- stays the accounting date. Set with scripts/mark-loan-prepaid.mjs (migration 0037).
+  withdrawn_on   TEXT,
   UNIQUE (loan_key, payment_date, payment_type)
 );
 

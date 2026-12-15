@@ -7576,3 +7576,22 @@ owner with no ICHRA mark); add a quick count of eligible, enrolled and waived.
   picking a tier clears it; the broker fee counts only when someone is enrolled.
 - Part-time people fold into a closed "Not eligible · part-time" list; the method note is one line.
 - Typecheck count unchanged (234). Browser check not done in-session (local Basic Auth).
+
+
+## 2026-12-15 — Duplicate Jones payment applied to the Jan 15, 2027 installment
+
+Kit paid the Jones note twice on 2026-12-14 ($2,750.31 each, from the Loan Reserve). Kit chose to apply the second payment to
+the Jan 15, 2027 installment rather than ask for a refund. Accounting advice given: match one withdrawal to the Dec 15 bill; code
+the other to an other-current-asset account ("Due from Jones – overpayment"), not the loan or 7020, so December's P&L isn't
+doubled; on Jan 15 pay the Jones bill from that asset (schedule's principal/interest split), no cash out. Kit should get
+Jones's written confirmation that it covers the January installment and isn't extra principal.
+
+App: `rowsNotYetWithdrawn` (`server/api/cashflow.get.ts`) only matched a withdrawal up to 10 days before a due date, so the
+reserve projection would still subtract January's Jones payment (and the register balance already lacked it): $2,750.31 too
+low until January, and 2027's weekly-rate suggestion counted one Jones payment too many. Added `loan_schedule.withdrawn_on`
+(migration 0037): a row with it matches a same-amount register withdrawal from that date up to its due date instead of the
+10-day window. `payment_date` stays the accounting date, so the budget, 7020, covenant and 2027 debt-service totals are
+unchanged. Set by `scripts/mark-loan-prepaid.mjs --loan=jones --due=2027-01-15 --paid=2026-12-14 --apply` (dry run without
+`--apply`, `--clear` undoes). It only takes effect once a bank register through Dec 14 (with both withdrawals) is uploaded.
+Checked: both withdrawals in the register → Dec 15 and Jan 15 Jones dropped, Feb kept; one → Jan still a draw; register before
+Dec 14 → unchanged. Typecheck errors in cashflow.get.ts unchanged (12). Applied locally.
