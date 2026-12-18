@@ -1,7 +1,7 @@
 // Loads what the shared month-end projection needs for the in-progress month and runs it
 // (app/utils/monthProjection.ts). Budget Check uses this; the Budget page has its own copy of
 // the same fetches (it needs the raw refs elsewhere) but calls the same projectCurrentMonth.
-import { projectCurrentMonth, type MonthProjection } from '~/utils/monthProjection'
+import { projectCurrentMonth, type MonthProjection, type ToastFeesContext } from '~/utils/monthProjection'
 import type { NightlyProjectionSummary } from '~/utils/revenueProjection'
 import { isMonthCurrent, type MonthData } from '~/composables/useBudgetData'
 
@@ -10,6 +10,7 @@ type ActualsByAccountResponse = {
   laborLatestDate: string | null
   latestSyncedDate: string | null
   weekdayWeights: Record<number, number> | null
+  toastFees?: ToastFeesContext | null
 }
 
 export function useCurrentMonthProjection(year: number, month: number, monthData: Ref<MonthData | undefined>) {
@@ -18,6 +19,7 @@ export function useCurrentMonthProjection(year: number, month: number, monthData
   const latestSynced = ref<string | null>(null)
   const weekdayWeights = ref<Record<number, number> | null>(null)
   const nightly = ref<NightlyProjectionSummary | null>(null)
+  const toastFees = ref<ToastFeesContext | null>(null)
 
   async function load() {
     if (!isMonthCurrent(year, month)) return
@@ -32,6 +34,7 @@ export function useCurrentMonthProjection(year: number, month: number, monthData
     laborLatestDate.value = actualsResult.laborLatestDate
     latestSynced.value = actualsResult.latestSyncedDate
     weekdayWeights.value = actualsResult.weekdayWeights
+    toastFees.value = actualsResult.toastFees ?? null
     actuals.value = map
   }
   onMounted(load)
@@ -48,7 +51,8 @@ export function useCurrentMonthProjection(year: number, month: number, monthData
       latestSynced: latestSynced.value,
       laborLatestDate: laborLatestDate.value,
       weekdayWeights: weekdayWeights.value,
-      nightly: nightly.value
+      nightly: nightly.value,
+      toastFees: toastFees.value
     })
   })
   // The month's actuals so far by account (null until loaded), for callers that need projected − actual.

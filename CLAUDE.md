@@ -214,14 +214,15 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   (up to) three closed months from Aug 2026 × the budgeted sales. **Food cost % is measured over all food
   sales** (4010 + event food 4150/4180 + catering food 4230; costs 5010 + 5220) and applied to all budgeted
   food sales, minus 5220's own budget. **Processing fees** (2026-11-17): Toast Fees 6220 = its real % of
-  dine-in sales (4010 + 4022–4028) over the same window (3.0% Aug–Oct 2026) × budgeted dine-in sales;
+  dine-in sales (4010 + 4022–4028) over the same window, **measured from `TOAST_FEE_RATE_START` 2026-11-07 on**
+  (Chef's Counter moved from Stripe to Toast; 3.53% Nov 7–30 vs. ~3.0% before; 2026-12-18) × budgeted dine-in sales;
   buyouts count there (billed by Toast invoice, often paid by ACH with no card fee, sometimes by card; the
   measured % absorbs the mix). Stripe Fees 6210 = fixed `STRIPE_FEE_RATE` 3% × budgeted 41xx/42xx leaf lines
   (event and catering money paid ahead). Chef's Counter prepaid tickets (Stripe) stopped ~2026-11-06 and now
-  go through Toast, so the Toast % should drift up as the window rolls. See history. Pins:
+  go through Toast. See history. Pins:
   `budget_targets.pinned` / `auto_amount`. Everything else in the budget is entered by hand (Staffing Plan for labor).
 - **Budget Check pace (2026-12-05)**: current-month labor is judged by Friday paychecks landed through yesterday (`payrollFractionThrough`, `shared/utils/labor-model.ts`), not operating days; ICHRA Administration (6065) is a once-a-month charge; variable opex other than 62xx fees is compared to the whole month's budget (can be over, never behind). Account list: `paceFactorFor` in `overspending-detail.get.ts`. See history.
-- **One month-end projection (2026-12-11)**: Budget's Projected column and Budget Check's "Projected month-end" both come from `projectCurrentMonth` (`app/utils/monthProjection.ts`; Budget Check loads it via `useCurrentMonthProjection`). Never add a second projection (Budget Check used to straight-line everything and showed labor $58K under). Rules per account: steady / payroll / lump, see history 2026-12-11. Salaried lines (2026-12-12) = actual + each paycheck still to come at the Staffing Plan salary (`salarySlots` on the current month's `/api/budget/targets`; owners' hidden for non-owners).
+- **One month-end projection (2026-12-11)**: Budget's Projected column and Budget Check's "Projected month-end" both come from `projectCurrentMonth` (`app/utils/monthProjection.ts`; Budget Check loads it via `useCurrentMonthProjection`). Never add a second projection (Budget Check used to straight-line everything and showed labor $58K under). Rules per account: steady / payroll / lump, see history 2026-12-11. Salaried lines (2026-12-12) = actual + each paycheck still to come at the Staffing Plan salary (`salarySlots` on the current month's `/api/budget/targets`; owners' hidden for non-owners). **Toast Fees** (2026-12-18) = actual + this month's fee % (fees ÷ dine-in through the last day fees posted; they lag 1–2 days) × (dine-in synced since + the night-by-night remaining dine-in, which reads bookings) (`projectToastFees`; `toastFees` on `/api/budget/actuals-by-account`). **Stripe Fees** are a lump (budget floored at actual): they post in monthly lumps; Budget Check judges them against the whole month too.
 - **Special nights and holidays**: holidays are dated (`holiday_closures`, Settings); buyouts, closures,
   off-site and event nights are dated `special_nights` (Sales Plan). A non-buyout night replaces a normal
   night with its own expected dine-in revenue; a buyout stays a normal night and adds (its price − that

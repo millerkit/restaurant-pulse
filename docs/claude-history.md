@@ -7635,3 +7635,26 @@ flow figures ("cash left after loans"), never a bank balance, so it couldn't say
   adding/removing an item and a bad month (400). On production's 2027 budget (before gift cards and items), the monthly
   changes run −$21.8K Jan, +$8.2K Feb, −$17.1K Mar, −$28.2K Apr … −$19.9K Dec, −$194.7K for the year, matching the
   shortfall after loans computed by hand. Typecheck: no errors in the new files (234 total; cashflow.vue's 2 are old).
+
+## 2026-12-18: Toast and Stripe fees follow sales more closely
+
+Kit saw December's Toast Fees projected at $7,518 against a $6,415 budget, and Stripe at $229 against $964.
+- **Why Toast ran over**: the rate, not sales. Toast Fees ÷ dine-in (4010 + 4022–4028) ran 3.09% Aug, 2.93% Sep,
+  3.07% Oct, then 3.44% Nov and 3.58% Dec 1–15, after Chef's Counter prepaid tickets moved from Stripe to Toast
+  (~Nov 6). December's budget used Aug–Oct (3.04%); January's would have used Sep–Nov (3.16%).
+- **Future months**: `costWindow` now measures the Toast rate from `TOAST_FEE_RATE_START` (2026-11-07) when that date
+  falls inside the window (`toastFeeSince`; the Budget page note shows "November 7–30, 2026"). Nov 7–30 = 3.53%. No
+  2027 6220 line was pinned, so the next refresh reprices them (January $7,088 → about $7,930).
+- **Current month, Toast**: `projectToastFees` (`app/utils/monthProjection.ts`) = actual + rate × (pendingDineIn +
+  nightly remainingTotal). `currentMonthToastFees` (`server/utils/budget-forecast.ts`, returned as `toastFees` by
+  `/api/budget/actuals-by-account`): fees post 1–2 days after the sales (Dec 16–17 had $17,467 of dine-in and no fees
+  yet), so rate = month's fees ÷ dine-in through the last non-zero 6220 day, and pendingDineIn = dine-in after it. Under
+  $20K of base it falls back to the window rate. The month's own rate picks up December's gift card sales, which carry
+  card fees but aren't dine-in. Bookings only move the remaining nights ~3 days out. Falls back to the old steady rule
+  when the night-by-night projection isn't usable. Both the Budget page's month tab (`computedAccountProjected`) and
+  `projectCurrentMonth` call it.
+- **Stripe**: 6210 posts mostly as monthly lumps (Nov 1 $1,392, Nov 30 $619) plus small daily charges, so it moved
+  from 'steady' to 'lump' (larger of actual and budget); Budget Check's pace (`paceFactorFor`) judges it against the
+  whole month. Its future-month budget is unchanged (3% × budgeted 41xx/42xx). Chef's Counter is no longer a Stripe base.
+- **Checked**: production read-only queries for the rates above; local route returns `toastFees`, Budget page renders;
+  typecheck 234 errors before and after.

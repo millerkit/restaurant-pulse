@@ -5,6 +5,9 @@
 // account absent from the response is $0 for that account that month, not
 // "unknown" — the caller already knows whether the month has synced data
 // at all from whether this list is empty.
+import { restaurantToday } from '../../utils/capacity-forecast'
+import { currentMonthToastFees } from '../../utils/budget-forecast'
+
 type MonthRef = { year: number, month: number }
 
 function monthBounds({ year, month }: MonthRef) {
@@ -64,12 +67,16 @@ export default defineEventHandler((event) => {
     weekdayWeights = null
   }
 
+  // Toast Fees for the month-end projection (only meaningful for the in-progress month).
+  const toastFees = currentMonthToastFees(db, start, end, restaurantToday(useRuntimeConfig().qbo?.syncTimeZone))
+
   return {
     year,
     month,
     accounts: rows,
     laborLatestDate: laborLatest.latest ?? null,
     latestSyncedDate: latestSynced.latest ?? null,
-    weekdayWeights
+    weekdayWeights,
+    toastFees
   }
 })

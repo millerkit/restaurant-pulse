@@ -2,7 +2,7 @@
 import site from '~/config/site.json'
 import { CATEGORIES, CATEGORY_DIRECTION, CATEGORY_LABEL, MONTH_NAMES, type BudgetAccount, type Category, type MonthData, countPaydays, currentAsOfDay, currentAsOfMonth, daysInMonth, hybridYearExpectedToDate, hybridYearTotals, hybridYearTotalsPastActual, isMonthClosed, isMonthCurrent, monthCategoryBudget, monthsElapsedInYear, netIncome, paceStatus, tintRowClass, tintRowStyle, useActualsYear, useBudgetYear, useBudgetYearSelection, varianceTint } from '~/composables/useBudgetData'
 import { budgetFloor, coreRevenueShares, projectRevenueLeaf, type NightlyProjectionSummary } from '~/utils/revenueProjection'
-import { operatingFractionForMonth as operatingFractionFor, projectCurrentMonth, projectionRule } from '~/utils/monthProjection'
+import { operatingFractionForMonth as operatingFractionFor, projectCurrentMonth, projectionRule, projectToastFees, TOAST_FEES_ACCOUNT_NUMBER, type ToastFeesContext } from '~/utils/monthProjection'
 
 useHead({ title: `${site.restaurantName} — Budget` })
 
@@ -94,7 +94,9 @@ type ActualsByAccountResponse = {
   laborLatestDate: string | null
   latestSyncedDate: string | null
   weekdayWeights: Record<number, number> | null
+  toastFees?: ToastFeesContext | null
 }
+const currentMonthToastFees = ref<ToastFeesContext | null>(null)
 const currentMonthLaborLatestDate = ref<string | null>(null)
 const currentMonthLatestSynced = ref<string | null>(null)
 const currentMonthWeekdayWeights = ref<Record<number, number> | null>(null)
@@ -109,12 +111,14 @@ async function loadCurrentMonthActuals() {
     currentMonthLaborLatestDate.value = result.laborLatestDate
     currentMonthLatestSynced.value = result.latestSyncedDate
     currentMonthWeekdayWeights.value = result.weekdayWeights
+    currentMonthToastFees.value = result.toastFees ?? null
   } catch {
     currentMonthActuals.value = {}
     currentMonthHasActuals.value = false
     currentMonthLaborLatestDate.value = null
     currentMonthLatestSynced.value = null
     currentMonthWeekdayWeights.value = null
+    currentMonthToastFees.value = null
   }
 }
 onMounted(loadCurrentMonthActuals)
@@ -432,8 +436,9 @@ function projectFromActual(actual: number, category?: Category): number {
 // overrun that isn't real (rent paid on the 1st, "projected" to double) or an
 // underrun (a bill not posted yet). Rules, per the user (2026-10-24):
 //   - 'steady'  — COGS, revenue (this page's read-only revenue rows), and the
-//                 sales-driven processing fees (6200 family: Stripe, Toast): constant-rate
-//                 projection from actuals.
+//                 Toast Fees (6220): constant-rate projection from actuals. In the current
+//                 month Toast Fees follow the projected dine-in sales instead (projectToastFees,
+//                 app/utils/monthProjection.ts); Stripe Fees are 'lump' since 2026-12-18.
 //   - 'payroll' — labor except ICHRA: the Friday-payroll-cycle projection above
 //                 (wages, payroll taxes, PTO all post with the Friday runs).
 //   - 'lump'    — everything else, incl. ICHRA (monthly charges) and other
@@ -459,6 +464,10 @@ function computedAccountProjected(acc: BudgetAccount): number {
     })
   }
   if (projectionRule(acc) === 'lump') return budgetFloor(actual, computedAccountAmount(acc))
+  if (acc.accountNumber === TOAST_FEES_ACCOUNT_NUMBER && selectedMonthIsCurrent.value && editMonth.value === asOfMonth) {
+    const toast = projectToastFees(actual, currentMonthToastFees.value, revenueNightly.value)
+    if (toast !== null) return toast
+  }
   return projectFromActual(actual, acc.category)
 }
 const selectedMonthRevenueShares = computed(() => {
@@ -578,7 +587,8 @@ const currentMonthProjection = computed(() => projectCurrentMonth(monthlyData.va
   latestSynced: currentMonthLatestSynced.value,
   laborLatestDate: currentMonthLaborLatestDate.value,
   weekdayWeights: currentMonthWeekdayWeights.value,
-  nightly: revenueNightly.value
+  nightly: revenueNightly.value,
+  toastFees: currentMonthToastFees.value
 }))
 function currentMonthLeafProjection(acc: BudgetAccount): number {
   return currentMonthProjection.value.byAccount.get(acc.accountId) ?? (acc.amount ?? 0)
@@ -951,7 +961,7 @@ const yearLiveNetIncome = computed(() => netIncome(yearHybridTotals.value))
 // server/utils/budget-forecast.ts for the rules (closed months only, no opening
 // stock-up months, catering-heavy months flagged). A line typed over is pinned.
 // toastFeePct / stripeFeeRate: the processing fee lines (6220 / 6210), automatic the same way.
-type CostForecast = { months: string[], pctByCost: Record<string, number | null>, mixedMonths: { month: string, share: number }[], toastFeePct: number | null, stripeFeeRate: number }
+type CostForecast = { months: string[], pctByCost: Record<string, number | null>, mixedMonths: { month: string, share: number }[], toastFeePct: number | null, toastFeeSince: string | null, stripeFeeRate: number }
 const costForecast = ref<CostForecast | null>(null)
 onMounted(async () => {
   try {
@@ -968,6 +978,17 @@ const costWindowLabel = computed(() => {
   const m = costForecast.value?.months ?? []
   if (m.length === 0) return null
   return m.length === 1 ? ymLabel(m[0]!) : `${ymLabel(m[0]!)}–${ymLabel(m[m.length - 1]!)}`
+})
+// Toast's rate is measured from Nov 7, 2026 on (Chef's Counter moved from Stripe to Toast).
+const toastFeeWindowLabel = computed(() => {
+  const since = costForecast.value?.toastFeeSince
+  const m = costForecast.value?.months ?? []
+  if (!since || m.length === 0) return costWindowLabel.value
+  const [sy, sm, sd] = since.split('-').map(Number) as [number, number, number]
+  const last = m[m.length - 1]!
+  const [ly, lm] = last.split('-').map(Number) as [number, number]
+  if (ly === sy && lm === sm) return `${MONTH_NAMES[sm - 1]} ${sd}–${new Date(ly, lm, 0).getDate()}, ${sy}`
+  return `${MONTH_NAMES[sm - 1]} ${sd}, ${sy} – ${ymLabel(last)}`
 })
 const selectedMonthIsAuto = computed(() => !!editMonthData.value?.accounts.some(a => a.autoManaged))
 const pinnedCostLines = computed(() => (editMonthData.value?.accounts ?? []).filter(a => a.autoManaged && a.pinned && a.category === 'cogs'))
@@ -1490,7 +1511,7 @@ function exportForQuickBooks() {
                     <div class="section-note">
                       <span>
                       <strong>Automatic:</strong> processing fees follow the sales they're charged on.
-                      <template v-if="costForecast.toastFeePct != null">Toast Fees <strong>{{ (costForecast.toastFeePct * 100).toFixed(1) }}%</strong> of dine-in sales<template v-if="costWindowLabel"> ({{ costWindowLabel }} actuals)</template>; buyouts are invoiced through Toast and count here.</template>
+                      <template v-if="costForecast.toastFeePct != null">Toast Fees <strong>{{ (costForecast.toastFeePct * 100).toFixed(1) }}%</strong> of dine-in sales<template v-if="toastFeeWindowLabel"> ({{ toastFeeWindowLabel }} actuals)</template>; buyouts are invoiced through Toast and count here.</template>
                       <template v-else>Toast Fees are kept as entered until a closed month from August 2026 on has synced.</template>
                       Stripe Fees <strong>{{ Math.round(costForecast.stripeFeeRate * 100) }}%</strong> of event and catering sales, which are paid ahead through Stripe (Chef's Counter is now paid on site).
                       Type over a line to pin it; ↺ sends it back to automatic.

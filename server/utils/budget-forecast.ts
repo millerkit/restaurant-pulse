@@ -68,6 +68,10 @@ export const TOAST_FEES = '6220'
 // Stripe's standard card rate, 2.9% + 30¢, rounds to 3% on event-sized payments. The
 // month-start lumps on 6210 (Aug-Nov 2026) ran at about 2.9-3% of the deposits behind them.
 export const STRIPE_FEE_RATE = 0.03
+// Chef's Counter prepaid tickets moved from Stripe to Toast around 2026-11-06, lifting Toast's
+// fee % from ~3.0% to ~3.5% of dine-in (Kit, 2026-12-18). The Toast rate is measured from the
+// day after, so older months at the lower rate don't drag the forecast down.
+export const TOAST_FEE_RATE_START = '2026-11-07'
 export const FEE_ACCOUNT_NUMBERS = [STRIPE_FEES, TOAST_FEES]
 export const MANAGED_ACCOUNT_NUMBERS = [FOOD_SALES, ...BEVERAGE_SALES, ...COST_PAIRS.map(p => p.cost), ...EVENT_ACCOUNT_NUMBERS, ...FEE_ACCOUNT_NUMBERS]
 
@@ -89,8 +93,9 @@ function monthEnd(year: number, month: number): string {
 // mixedMonths: window months whose catering/event sales (41xx/42xx) were over 5% of
 // core dining sales. Catering purchases can't be separated from Food Costs, so the
 // food % reads a little high for a month with no catering. Shown, not corrected.
-// toastFeePct: Toast Fees ÷ dine-in sales over the same months.
-export type CostWindow = { months: string[], pctByCost: Record<string, number | null>, mixedMonths: { month: string, share: number }[], toastFeePct: number | null, stripeFeeRate: number }
+// toastFeePct: Toast Fees ÷ dine-in sales over the same months, from TOAST_FEE_RATE_START
+// on (toastFeeSince is that start when it cuts the window short, else null).
+export type CostWindow = { months: string[], pctByCost: Record<string, number | null>, mixedMonths: { month: string, share: number }[], toastFeePct: number | null, toastFeeSince: string | null, stripeFeeRate: number }
 const CATERING_MIX_THRESHOLD = 0.05
 
 // The (up to) three most recent closed months, from August 2026 on, whose
@@ -109,7 +114,7 @@ export function costWindow(db: Db, today: string): CostWindow {
   const pctByCost: Record<string, number | null> = {}
   if (months.length === 0) {
     for (const p of COST_PAIRS) pctByCost[p.cost] = null
-    return { months, pctByCost, mixedMonths: [], toastFeePct: null, stripeFeeRate: STRIPE_FEE_RATE }
+    return { months, pctByCost, mixedMonths: [], toastFeePct: null, toastFeeSince: null, stripeFeeRate: STRIPE_FEE_RATE }
   }
   const from = `${months[0]}-01`
   const last = months[months.length - 1]!
@@ -125,8 +130,13 @@ export function costWindow(db: Db, today: string): CostWindow {
     const sales = total([p.sales, ...(p.extraSales ?? [])])
     pctByCost[p.cost] = sales > 0 ? cost / sales : null
   }
-  const toastBase = total([FOOD_SALES, ...BEVERAGE_SALES])
-  const toastFeePct = toastBase > 0 ? total([TOAST_FEES]) / toastBase : null
+  // The Toast rate starts no earlier than TOAST_FEE_RATE_START (if the whole window is
+  // before it, the whole window is used).
+  const toastFrom = TOAST_FEE_RATE_START > from && TOAST_FEE_RATE_START <= to ? TOAST_FEE_RATE_START : from
+  const toastTotal = (nums: string[]) => nums.reduce((sum, n) => sum + (sumFor.get(n, toastFrom, to) as { total: number }).total, 0)
+  const toastBase = toastTotal([FOOD_SALES, ...BEVERAGE_SALES])
+  const toastFeePct = toastBase > 0 ? toastTotal([TOAST_FEES]) / toastBase : null
+  const toastFeeSince = toastFrom === from ? null : toastFrom
   const mixFor = db.prepare(`
     SELECT
       COALESCE(SUM(CASE WHEN a.account_number IN ('${FOOD_SALES}', ${BEVERAGE_SALES.map(n => `'${n}'`).join(', ')}) THEN dli.amount END), 0) AS core,
@@ -140,7 +150,33 @@ export function costWindow(db: Db, today: string): CostWindow {
     const share = r.core > 0 ? r.catering / r.core : 0
     if (share > CATERING_MIX_THRESHOLD) mixedMonths.push({ month: ym, share })
   }
-  return { months, pctByCost, mixedMonths, toastFeePct, stripeFeeRate: STRIPE_FEE_RATE }
+  return { months, pctByCost, mixedMonths, toastFeePct, toastFeeSince, stripeFeeRate: STRIPE_FEE_RATE }
+}
+
+// The in-progress month's Toast fee picture, for its month-end projection
+// (app/utils/monthProjection.ts): Toast Fees post a day or two after the sales, so
+// rate = this month's fees ÷ dine-in sales through the last day fees have posted, and
+// pendingDineIn = dine-in sales synced after that day (fees still to come). Early in the
+// month (under TOAST_RATE_MIN_BASE of dine-in behind the posted fees) the rate falls back
+// to the cost window's. December's month-to-date rate runs higher than November's because
+// gift card sales carry card fees too; using this month's own rate picks that up.
+const TOAST_RATE_MIN_BASE = 20000
+export function currentMonthToastFees(db: Db, start: string, end: string, today: string): { rate: number | null, pendingDineIn: number, feesThrough: string | null } {
+  const dineIn = [FOOD_SALES, ...BEVERAGE_SALES].map(n => `'${n}'`).join(', ')
+  const feesThrough = (db.prepare(`
+    SELECT MAX(dli.date) AS d FROM daily_line_items dli JOIN accounts a ON a.id = dli.account_id
+    WHERE a.account_number = ? AND dli.date BETWEEN ? AND ? AND dli.amount <> 0
+  `).get(TOAST_FEES, start, end) as { d: string | null }).d
+  const r = db.prepare(`
+    SELECT
+      COALESCE(SUM(CASE WHEN a.account_number = '${TOAST_FEES}' THEN dli.amount END), 0) AS fees,
+      COALESCE(SUM(CASE WHEN a.account_number IN (${dineIn}) AND dli.date <= ? THEN dli.amount END), 0) AS base,
+      COALESCE(SUM(CASE WHEN a.account_number IN (${dineIn}) AND dli.date > ? THEN dli.amount END), 0) AS pending
+    FROM daily_line_items dli JOIN accounts a ON a.id = dli.account_id
+    WHERE dli.date BETWEEN ? AND ?
+  `).get(feesThrough ?? '', feesThrough ?? '', start, end) as { fees: number, base: number, pending: number }
+  const rate = r.base >= TOAST_RATE_MIN_BASE ? r.fees / r.base : costWindow(db, today).toastFeePct
+  return { rate, pendingDineIn: r.pending, feesThrough }
 }
 
 // Real food/beverage split and beer/liquor/wine/N-A mix since the move.

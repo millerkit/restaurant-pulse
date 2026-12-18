@@ -6,8 +6,14 @@
 // Rules, per leaf account (rules set by Kit 2026-10-24):
 //   - revenue: core dine-in = actual + its share of the night-by-night remaining total
 //     (revenueProjection.ts); event / catering / retail = own budget floored at actual.
-//   - 'steady' (food & drink cost, processing fees 6200 family): actual ÷ share of the month
+//   - 'steady' (food & drink cost, Toast Fees 6220): actual ÷ share of the month
 //     that has synced (operating days, weighted by each weekday's real revenue share).
+//     Toast Fees (Kit, 2026-12-18) instead = actual + this month's fee % × (dine-in synced
+//     but whose fees haven't posted yet + the night-by-night remaining dine-in, which reads
+//     OpenTable bookings), whenever that projection is usable (projectToastFees).
+//     Stripe Fees (6210) are 'lump' since 2026-12-18: they post in monthly lumps (Nov 1
+//     $1,392, Nov 30 $619) and Chef's Counter left Stripe in November, so straight-lining
+//     the small daily charges understated them.
 //   - 'payroll' (labor except the lump accounts): actual ÷ (Friday paychecks posted ÷ Fridays).
 //     A salaried line (salarySlots, Kit 2026-12-12) is instead actual + each paycheck still to
 //     come at the salary in force (from a person's first paycheck date): an odd check (a partial
@@ -17,9 +23,20 @@
 //     a real overrun still shows and an unposted bill is assumed to land at budget.
 import { countPaydays } from '#shared/utils/labor-model'
 import type { BudgetAccount, Category } from '~/composables/useBudgetData'
-import { budgetFloor, coreRevenueShares, projectRevenueLeaf, type NightlyProjectionSummary } from '~/utils/revenueProjection'
+import { budgetFloor, coreRevenueShares, nightlyProjectionUsable, projectRevenueLeaf, type NightlyProjectionSummary } from '~/utils/revenueProjection'
 
-export const STEADY_OPEX_ACCOUNT_NUMBERS = new Set(['6200', '6210', '6220'])
+export const STEADY_OPEX_ACCOUNT_NUMBERS = new Set(['6200', '6220'])
+export const TOAST_FEES_ACCOUNT_NUMBER = '6220'
+
+// From /api/budget/actuals-by-account (server/utils/budget-forecast.ts currentMonthToastFees).
+export type ToastFeesContext = { rate: number | null, pendingDineIn: number }
+
+// Toast Fees' month-end projection, or null when it can't be made (no rate, or the
+// night-by-night projection isn't usable) and the caller falls back to the steady rule.
+export function projectToastFees(actual: number, toastFees: ToastFeesContext | null | undefined, nightly: NightlyProjectionSummary | null | undefined): number | null {
+  if (!toastFees || toastFees.rate == null || !nightlyProjectionUsable(nightly)) return null
+  return actual + toastFees.rate * (toastFees.pendingDineIn + nightly.remainingTotal)
+}
 // ICHRA (monthly charges) plus one-time or event-driven payments that don't repeat each
 // payroll (catering profit share, bonus, PTO, catering waitstaff): scaling these by the
 // payroll fraction overstated them (a $5.3K profit share projected as $6.6K).
@@ -83,6 +100,7 @@ export type MonthProjectionContext = {
   laborLatestDate: string | null
   weekdayWeights: Record<number, number> | null
   nightly: NightlyProjectionSummary | null | undefined
+  toastFees?: ToastFeesContext | null
 }
 
 export type MonthProjection = {
@@ -136,6 +154,8 @@ export function projectCurrentMonth(
       })
     } else if (projectionRule(acc) === 'lump') {
       projected = budgetFloor(actual, budget)
+    } else if (acc.accountNumber === TOAST_FEES_ACCOUNT_NUMBER && projectToastFees(actual, ctx.toastFees, ctx.nightly) !== null) {
+      projected = projectToastFees(actual, ctx.toastFees, ctx.nightly)!
     } else if (acc.category === 'labor' && acc.salarySlots?.some(slot => slot.weekly > 0)) {
       projected = actual + acc.salarySlots.reduce((s, slot) => s + slot.weekly * remainingPaydays(ctx.year, ctx.month, ctx.laborLatestDate, slot.from), 0)
     } else {
