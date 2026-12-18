@@ -108,22 +108,40 @@ const PRE_OPENING_NONCASH_ADJUSTMENTS: { accountNumber: string, label: string, f
 // paid early (withdrawn_on, scripts/mark-loan-prepaid.mjs) matches a
 // same-amount withdrawal from that date on instead: the duplicate Jones
 // payment of 2026-12-14 was applied to the Jan 15, 2027 installment.
+// A lender with two rows on one date (catch-up + installment, Dec 20, 2026)
+// paid with one bill payment shows as one withdrawal for their sum: that
+// withdrawal settles both rows (tried before matching the rows one by one).
 const PREPAID_WINDOW_DAYS = 10
 function rowsNotYetWithdrawn(rows: LoanRow[], transfersToDate: ReserveTransferRow[]): LoanRow[] {
   const withdrawals = transfersToDate.filter(t => t.amount < 0).map(t => ({ ...t, used: false }))
   const dayMs = 86_400_000
-  return rows.filter((r) => {
-    const due = Date.parse(`${r.payment_date}T00:00:00Z`)
+  const take = (amount: number, paymentDate: string, withdrawnOn: string | null | undefined) => {
+    const due = Date.parse(`${paymentDate}T00:00:00Z`)
     const hit = withdrawals.find((t) => {
-      if (t.used || Math.abs(-t.amount - r.total_payment) > 0.01) return false
+      if (t.used || Math.abs(-t.amount - amount) > 0.01) return false
       const age = (due - Date.parse(`${t.transfer_date}T00:00:00Z`)) / dayMs
       if (age < 0) return false
-      if (r.withdrawn_on) return t.transfer_date >= r.withdrawn_on
+      if (withdrawnOn) return t.transfer_date >= withdrawnOn
       return age <= PREPAID_WINDOW_DAYS
     })
     if (hit) hit.used = true
-    return !hit
-  })
+    return !!hit
+  }
+  const groups = new Map<string, LoanRow[]>()
+  for (const r of rows) {
+    const k = `${r.loan_key}|${r.payment_date}`
+    groups.set(k, [...(groups.get(k) ?? []), r])
+  }
+  const settled = new Set<LoanRow>()
+  for (const g of groups.values()) {
+    if (g.length > 1) {
+      const total = g.reduce((s, r) => s + r.total_payment, 0)
+      const withdrawnOn = g.every(r => r.withdrawn_on === g[0]!.withdrawn_on) ? g[0]!.withdrawn_on : null
+      if (take(total, g[0]!.payment_date, withdrawnOn)) { g.forEach(r => settled.add(r)); continue }
+    }
+    for (const r of g) if (take(r.total_payment, r.payment_date, r.withdrawn_on)) settled.add(r)
+  }
+  return rows.filter(r => !settled.has(r))
 }
 
 // Next Monday on/after asOfIso (asOfIso itself if it's already a Monday) —

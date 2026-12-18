@@ -7658,3 +7658,19 @@ Kit saw December's Toast Fees projected at $7,518 against a $6,415 budget, and S
   whole month. Its future-month budget is unchanged (3% × budgeted 41xx/42xx). Chef's Counter is no longer a Stripe base.
 - **Checked**: production read-only queries for the rates above; local route returns `toastFees`, Budget page renders;
   typecheck 234 errors before and after.
+
+## 2026-12-18: App vs. QBO year-to-date P&L gap; combined loan withdrawals in the reserve projection
+
+- **Gap**: QBO's Jan 1–Dec 18 P&L showed −$69,283 vs. the app's −$11,532 ($57,751). $57,979 was dated Dec 18 (not synced
+  yet): payroll $26,527.51, food & drink cost $2,829.73, workers' comp $120.47 and **$28,501.18 "Unapplied Cash Bill Payment
+  Expense"**: Kit paid the Dec 20 investor-note bills (Savage, Schaefer, Price, Reid by amount) on Dec 18, two days before the
+  bills' date, so cash-basis QBO couldn't apply the payments. Kit backdated the bills to Dec 18; the line went away and
+  $1,875 of installment interest posted to 7020 on Dec 18 (catch-up interest was already accrued). The other −$228 was
+  backdated edits the forward-only sync missed (5010 −$184.75, 6822 −$22.29, 4010 +$21.19), repaired with
+  `diff-qbo-pl.mjs --since=2026-01-01 --until=2026-12-17 --fix` (approved by Kit; re-run showed 0 differences; backup deleted).
+- **Reserve projection**: `rowsNotYetWithdrawn` matched one withdrawal to one `loan_schedule` row, but a lender's
+  catch-up + installment paid with one bill payment is one register withdrawal for their sum, so a register uploaded before
+  the due date would subtract those payments again. Rows are now grouped by loan and date and a withdrawal equal to the
+  group's total settles the whole group (tried first; per-row matching unchanged otherwise). Checked with the Dec 20 rows:
+  four combined withdrawals leave $33,192.30 of $61,693.48; per-bill, none and outside-window cases unchanged. Typecheck 234
+  before and after.
