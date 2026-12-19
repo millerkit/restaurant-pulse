@@ -7695,3 +7695,7 @@ At Cambridge St it takes the whole restaurant: two flat seatings over Dining Roo
   (4010 $162,228 → $154,248; beverage $62,406 → $59,426), food & drink cost following.
 - Toast going forward: one check per area per seating with the real guest count (each ≤ 50, the covers rule's cutoff),
   on an area table, at $75.
+- **Kitchen overtime (same day, Kit)**: January 2027 BOH OT (6026) pinned at $1,534 in production (automatic $3,068 =
+  19.5 h/week × 4 paychecks at ~$39/h): zero OT in the two Tasting Collective weeks (Jan 4–10, 11–17), the other two
+  paychecks at the average. Payroll taxes still follow the modeled wages (~$120 high). Reduced cook shifts on Tasting
+  Collective nights are not budgeted yet (needs Erin's staffing plan). Backups for both writes deleted.

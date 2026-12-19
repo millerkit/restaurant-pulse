@@ -86,6 +86,7 @@ Benefits Eligibility → Benefits Management (2026-12-12), Cash Flow → Cash & 
   (~30%); the group calls the morning of with its count. Dated as **buyouts** on the Sales Plan (2027: Jan 5, 6, 7, 12, 13 at
   $8,510 = 93 guests), so they're left out of regular-night averages and next year's covers index. Ring one check per area
   per seating with the real guest count (≤ 50, or covers drop it). Mass Ave's 2025–26 nights stay undated (see history 2026-12-19).
+  January 2027 BOH OT (6026) is pinned at $1,534 (was $3,068 automatic): no kitchen OT in the two Tasting Collective weeks.
 - **Old-location assets**: catch-up depreciation JE imported 2025-12-31 via Retained Earnings; Section 179
   on the new location is undecided until 2026 tax prep (see history).
 
