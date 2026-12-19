@@ -81,6 +81,11 @@ Benefits Eligibility → Benefits Management (2026-12-12), Cash Flow → Cash & 
   (December sold so far ÷ the share of last December sold by the same date), weighted by the square root of that share (ignored under 5%; 13% sold → 36% pace), never below
   what has sold; so it self-corrects daily and leans on pace late in the month. The sync now keeps 2440 history from Jan 1 two years back (`giftCardHistoryStart`); the cushion
   still sums only from `GIFT_CARD_TRACKING_START`.
+- **Tasting Collective** (a dining group, January weeknights): at Cambridge St it takes the **whole restaurant** (Dining
+  Room 26, Bar 13, Chef's Counter 12; two flat seatings, ~100 if sold out, no à la carte), $75 prix fixe + $55 wine pairing
+  (~30%); the group calls the morning of with its count. Dated as **buyouts** on the Sales Plan (2027: Jan 5, 6, 7, 12, 13 at
+  $8,510 = 93 guests), so they're left out of regular-night averages and next year's covers index. Ring one check per area
+  per seating with the real guest count (≤ 50, or covers drop it). Mass Ave's 2025–26 nights stay undated (see history 2026-12-19).
 - **Old-location assets**: catch-up depreciation JE imported 2025-12-31 via Retained Earnings; Section 179
   on the new location is undecided until 2026 tax prep (see history).
 
@@ -203,6 +208,9 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   reused every year (a closed month's row is next year's forecast). Pins: `capacity_areas.follow_actuals`
   (1 = automatic), `capacity_area_seasonality.pinned`. Chef's Counter spend per guest is pinned at
   $190/$50; covers Jan–Apr pinned at 7 (re-check after February 2027 actuals).
+  **January guests are pinned (2026-12-19)** at Dining Room 55, Bar 20, Salon 6, Chef's Counter 10 (91, was 101 automatic):
+  Mass Ave's Tasting Collective nights (11 in Jan 2025, 9 in Jan 2026) filled weeknights and lift January's covers index
+  from ~98 to 108. Unpin (↺) once Cambridge St has its own January in the index.
 - **Capacity grid rows are each month's next occurrence** (this month and later = this year, earlier = next year), so
   its Projected Revenue equals the Sales Plan's food + beverage budget for that month (fixed 2026-11-17; see history).
 - **Covers values are per Tue–Sun night before any weekly area closure**; a closure (e.g. Chef's Counter

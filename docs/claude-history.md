@@ -7674,3 +7674,24 @@ Kit saw December's Toast Fees projected at $7,518 against a $6,415 budget, and S
   group's total settles the whole group (tried first; per-row matching unchanged otherwise). Checked with the Dec 20 rows:
   four combined withdrawals leave $33,192.30 of $61,693.48; per-bill, none and outside-window cases unchanged. Typecheck 234
   before and after.
+
+## 2026-12-19 — January 2027 Tasting Collective budget
+
+Kit and Erin: Tasting Collective returns Jan 5, 6, 7, 12 and 13, 2027 ($75 prix fixe, $55 wine pairing taken by ~30%).
+At Cambridge St it takes the whole restaurant: two flat seatings over Dining Room (26), Bar (13) and Chef's Counter (12),
+~100 guests if sold out, no à la carte; the money is in volume and a leaner prix fixe kitchen (labor savings not budgeted).
+- **Last years' nights** (Toast order exports in `data/orders_mass_ave/`): January 2025 had 11 (Tue–Thu, two ~$1.6–1.8K
+  checks a night), January 2026 had 9 ($70 × guests on one check under Abigail Taylor, rung as 1 guest; the guests were
+  counted through their drink checks, ~$32 a guest). Each filled Mass Ave (~46 guests vs. ~30 (2025) / ~38 (2026) on a
+  typical winter weeknight). Feb 24–25 2025 and 2026 have similar ~$4.1–4.8K group checks (probably the same program).
+- **The covers index carried it**: rebuilding the index on the local database with those 20 nights set to the median
+  same-weekday Mass Ave night (Nov–Feb, non-TC) moved January from 108.2 to 97.9 (level 91.1 → 90.2; other months within
+  ~2 points). The 2026-11-17 rule "don't date Tasting Collective nights" holds for Mass Ave history (dating them would drop
+  both Januaries under 15 regular nights and lose January's index), so January's guests were pinned instead.
+- **Applied in production** (Kit approved; backup `data/backups/pre-tasting-collective-1797698623396.sqlite`):
+  `capacity_area_seasonality` month 1 pinned at Dining Room 55 / Bar 20 / Salon 6 / Chef's Counter 10 (auto was
+  61/22/7/11); five `special_nights` buyouts at $8,510 each (Kit split the difference between 86 guests, last year's average
+  fill, and Erin's 100: 93 × $75 + 93 × 30% × $55); forecast refreshed. January 2027 dine-in budget $224,634 → $213,674
+  (4010 $162,228 → $154,248; beverage $62,406 → $59,426), food & drink cost following.
+- Toast going forward: one check per area per seating with the real guest count (each ≤ 50, the covers rule's cutoff),
+  on an area table, at $75.
