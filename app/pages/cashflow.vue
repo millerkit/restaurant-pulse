@@ -219,6 +219,24 @@ const transferForm = ref({ date: todayIso(), amount: null as number | null, note
 const transferSubmitting = ref(false)
 const transferError = ref<string | null>(null)
 const showTransferHistory = ref(false)
+// The transfer table shows the last 3 months; "Show all" opens the full history. Balances are running sums
+// from the server, so a row's balance is right even with earlier rows hidden.
+const showAllTransfers = ref(false)
+const transferCutoff = computed(() => {
+  const d = new Date()
+  d.setMonth(d.getMonth() - 3)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+})
+const visibleTransfers = computed(() => {
+  const all = data.value?.reserve.transfers ?? []
+  return showAllTransfers.value ? all : all.filter(t => t.date >= transferCutoff.value)
+})
+const hiddenTransferCount = computed(() => (data.value?.reserve.transfers.length ?? 0) - visibleTransfers.value.length)
+const balanceBeforeVisible = computed(() => {
+  const all = data.value?.reserve.transfers ?? []
+  const first = all.length - visibleTransfers.value.length
+  return first > 0 ? all[first - 1]!.balance : null
+})
 
 async function submitTransfer() {
   transferError.value = null
@@ -675,22 +693,30 @@ async function submitPlan() {
 
           <div class="transfer-history">
             <span class="toggle-link" @click="showTransferHistory = !showTransferHistory">
-              {{ showTransferHistory ? 'Hide' : 'Show' }} {{ data.reserve.transfers.length }} recorded transfer{{ data.reserve.transfers.length === 1 ? '' : 's' }}
+              {{ showTransferHistory ? 'Hide' : 'Show' }} recent transfers ({{ data.reserve.transfers.length }} recorded)
             </span>
             <table v-if="showTransferHistory" class="cf-table transfers">
               <thead><tr><th>Date</th><th>Amount</th><th>Balance</th><th>Note</th><th></th></tr></thead>
               <tbody>
-                <tr v-for="(t, i) in data.reserve.transfers" :key="i">
+                <tr v-if="balanceBeforeVisible !== null" class="balance-before">
+                  <td colspan="2">{{ visibleTransfers.length ? `Balance before ${fmtDate(visibleTransfers[0]!.date)}` : 'Balance (no transfers in the last 3 months)' }}</td>
+                  <td :class="balanceBeforeVisible < 0 ? 'negative' : ''">{{ fmt(balanceBeforeVisible) }}</td>
+                  <td colspan="2"></td>
+                </tr>
+                <tr v-for="t in visibleTransfers" :key="t.id">
                   <td>{{ fmtDate(t.date) }}</td>
                   <td :class="t.amount < 0 ? 'negative' : ''">{{ fmt(t.amount) }}</td>
                   <td :class="t.balance < 0 ? 'negative' : ''">{{ fmt(t.balance) }}</td>
                   <td class="note">{{ t.note || '—' }}<span v-if="t.source === 'bank'" class="chip neutral bank-tag">bank</span></td>
                   <td class="delete-cell">
-                    <button v-if="i === data.reserve.transfers.length - 1" type="button" class="delete-link" @click="deleteTransfer(t)">Delete</button>
+                    <button v-if="t.id === data.reserve.transfers[data.reserve.transfers.length - 1]?.id" type="button" class="delete-link" @click="deleteTransfer(t)">Delete</button>
                   </td>
                 </tr>
               </tbody>
             </table>
+            <span v-if="showTransferHistory && (hiddenTransferCount > 0 || showAllTransfers)" class="toggle-link" @click="showAllTransfers = !showAllTransfers">
+              {{ showAllTransfers ? 'Show last 3 months only' : `Show all ${data.reserve.transfers.length} transfers` }}
+            </span>
           </div>
 
           <BankRegisterImport :bank-sync="data.reserve.bankSync" @imported="load" />
@@ -814,6 +840,7 @@ table.cf-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .cf-table.transfers { margin-top: 8px; }
 .cf-table.transfers th, .cf-table.transfers td { padding: 6px 10px; font-size: 12px; white-space: normal; }
 .cf-table.transfers td.negative { color: var(--critical-text); }
+.cf-table.transfers tr.balance-before td { color: var(--ink-3); font-style: italic; }
 .cf-table.transfers td.note { color: var(--ink-3); }
 .cf-table.transfers .delete-link { background: none; border: 0; padding: 0; font-size: 12px; font-weight: 600; color: var(--critical-text); cursor: pointer; }
 
