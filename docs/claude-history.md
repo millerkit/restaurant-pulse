@@ -7705,3 +7705,6 @@ Register.xls (through 2026-12-20) ends at $5,100. The page briefly showed $100 o
 
 ## 2026-12-20: Upcoming Loan Payments drops payments already in the register
 The table (`upcomingPayments` in `server/api/cashflow.get.ts`) now leaves out reserve-funded rows that `rowsNotYetWithdrawn` matches to a register withdrawal (same rules as the reserve projection: amount within 10 days before the due date, a lender's catch-up + installment settled by one withdrawal for their sum). Dec 20, 2026: Chen, Savage, Schaefer, Gilreath, Mis, Price and Reid all match.
+
+## 2026-12-20: Recommended weekly reserve transfer
+Sustaining card (Cash & Loans) leads with one flat weekly transfer from now through December of next year (`sustainability.throughYear` in `server/api/cashflow.get.ts`): the least rate that keeps the real reserve balance at or above zero on every payment date (`minWeeklyRateToReachTarget` to a $0 floor), **rounded up** to the nearest $500 (nearest would round $4,733 down to $4,500, which runs $11.6K short in Dec 2027). On the Dec 20 register ($5,100) the minimum is $4,733, so $5,000/week: lowest balance $5,100, ~$19.9K left at the end of 2027. Jones' prepaid Jan 15 installment is excluded.

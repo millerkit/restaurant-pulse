@@ -25,6 +25,7 @@ type ReserveSustainability = {
   suggestedRemainderOfYearRate: number | null
   operatingCashFreedPerWeek: number | null
   operatingCashFreedTotal: number | null
+  throughYear: { rate: number, breakEven: number, lowestBalance: number, endBalance: number, endDate: string, weeks: number }
 }
 type YearProjection = { principal: number, catchUpInterest: number, reserveFundedPrincipal: number, reserveFundedCatchUpInterest: number, depreciation: number, reserveTransfers: number, preOpeningNonCashAddBack: number, loanCashNeeded: number, remainingLoanCashNeeded: number, remainingSbaPrincipal: number, remainingTransfers: number, remainingTransferCount: number, minimumWeeklyTransfer: number | null, minimumDepositsBeforeCatchUp: number | null, yearEndBufferNeeded: number | null, weeksBeforeCatchUp: number | null, plannedRemainingTransfers: number, weeklyTransferAmount: number, breakevenNetIncome: number, giftCardCushion: number, giftCardWeeklyRate: number | null, giftCards: GiftCards | null, giftCardDecemberEstimate?: GiftCardDecemberEstimate | null }
 type GiftCards = { startDate: string, throughDate: string, syncedAt: string, sold: number, comped: number, redeemed: number, net: number }
@@ -670,6 +671,17 @@ async function submitPlan() {
               <span v-if="data.reserve.sustainability.onTrack !== null" :class="['chip', data.reserve.sustainability.onTrack ? 'good' : 'critical']">
                 {{ data.reserve.sustainability.onTrack ? 'On track' : 'Behind' }}
               </span>
+            </div>
+            <div class="stats" style="grid-template-columns: 1fr">
+              <div class="stat">
+                <div class="stat-label">Recommended weekly transfer</div>
+                <div class="stat-value">{{ fmt(data.reserve.sustainability.throughYear.rate) }}</div>
+                <div class="stat-note">
+                  every Monday through Dec {{ data.reserve.sustainability.sustainYear }} ({{ data.reserve.sustainability.throughYear.weeks }} weeks).
+                  Lowest balance {{ fmt(data.reserve.sustainability.throughYear.lowestBalance) }}, {{ fmt(data.reserve.sustainability.throughYear.endBalance) }} left at year end.
+                  Bare minimum {{ fmt(data.reserve.sustainability.throughYear.breakEven) }}, rounded up to $500.
+                </div>
+              </div>
             </div>
             <div class="section-note">
               {{ data.reserve.sustainability.sustainYear }} pace: <strong>{{ fmt(data.reserve.sustainability.recommendedWeeklyRate) }}/week</strong>,

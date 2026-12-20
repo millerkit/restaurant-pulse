@@ -420,6 +420,7 @@ export function cashflowForYear(year: number) {
       minimumDepositsBeforeCatchUp: number
       yearEndBufferNeeded: number
       weeksBeforeCatchUp: number
+      throughYear: { rate: number, breakEven: number, lowestBalance: number, endBalance: number, endDate: string, weeks: number }
     } | null = null
     if (catchUpDate) {
       const sustainYear = Number(catchUpDate.slice(0, 4)) + 1
@@ -487,6 +488,13 @@ export function cashflowForYear(year: number) {
       const minimumTotalDeposits = Math.max(minimumDepositsBeforeCatchUp, cumulativeDraws + bufferNeededForRecommendedRate - saved)
       const weeksBeforeCatchUp = mondaysThrough(asOfIso, catchUpDate).filter(d => d < catchUpDate).length
 
+      // One flat weekly transfer from now through the end of sustainYear that never lets the reserve go below zero
+      // (the real balance, every payment on its real date). Rounded UP to the nearest $500: rounding down
+      // would leave the reserve short (2026-12-20).
+      const throughBreakEven = minWeeklyRateToReachTarget(saved, asOfIso, sustainEnd, 0, reserveDraws)
+      const throughRate = Math.ceil(throughBreakEven / 500) * 500
+      const throughSim = simulateReserveBalance(saved, asOfIso, sustainEnd, throughRate, reserveDraws)
+
       sustainability = {
         sustainYear,
         totalDraws,
@@ -504,7 +512,15 @@ export function cashflowForYear(year: number) {
         minimumRemainingDeposits: minimumTotalDeposits,
         minimumDepositsBeforeCatchUp,
         yearEndBufferNeeded: minimumTotalDeposits - minimumDepositsBeforeCatchUp,
-        weeksBeforeCatchUp
+        weeksBeforeCatchUp,
+        throughYear: {
+          rate: throughRate,
+          breakEven: throughBreakEven,
+          lowestBalance: throughSim.minBalance,
+          endBalance: throughSim.endBalance,
+          endDate: sustainEnd,
+          weeks: mondaysThrough(asOfIso, sustainEnd).length
+        }
       }
     }
 
