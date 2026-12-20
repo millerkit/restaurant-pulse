@@ -518,7 +518,10 @@ export function cashflowForYear(year: number) {
       onPaceForCatchUp,
       catchUpShortfall,
       complete: remaining <= 0,
-      transfers: toDate.map(t => ({ id: t.id, date: t.transfer_date, amount: t.amount, note: t.note, source: t.source ?? 'manual' })),
+      transfers: toDate.map((t, i) => ({
+        id: t.id, date: t.transfer_date, amount: t.amount, note: t.note, source: t.source ?? 'manual',
+        balance: Math.round(toDate.slice(0, i + 1).reduce((s, x) => s + x.amount, 0) * 100) / 100
+      })),
       bankSync,
       sustainability
     }

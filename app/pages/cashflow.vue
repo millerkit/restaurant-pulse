@@ -11,7 +11,7 @@ type PeriodFigures = {
   debtService: { principal: number, interest: number, catchUpInterest: number, totalCashOut: number, payments: Payment[] }
   freeCashFlow: { hasData: boolean, netIncome: number, depreciation: number, actualLoanInterest: number, preOpeningNonCashAddBack: number, nonCashAdjustments: { label: string, amount: number }[], reserveTransfers: number, principal: number, catchUpInterest: number, reserveFundedPrincipal: number, reserveFundedCatchUpInterest: number, freeCashFlow: number, totals: Record<string, number> }
 }
-type ReserveTransfer = { id: number, date: string, amount: number, note: string | null, source?: 'manual' | 'bank' }
+type ReserveTransfer = { id: number, date: string, amount: number, note: string | null, balance: number, source?: 'manual' | 'bank' }
 type ReserveSustainability = {
   sustainYear: number
   totalDraws: number
@@ -678,11 +678,12 @@ async function submitPlan() {
               {{ showTransferHistory ? 'Hide' : 'Show' }} {{ data.reserve.transfers.length }} recorded transfer{{ data.reserve.transfers.length === 1 ? '' : 's' }}
             </span>
             <table v-if="showTransferHistory" class="cf-table transfers">
-              <thead><tr><th>Date</th><th>Amount</th><th>Note</th><th></th></tr></thead>
+              <thead><tr><th>Date</th><th>Amount</th><th>Balance</th><th>Note</th><th></th></tr></thead>
               <tbody>
                 <tr v-for="(t, i) in data.reserve.transfers" :key="i">
                   <td>{{ fmtDate(t.date) }}</td>
                   <td :class="t.amount < 0 ? 'negative' : ''">{{ fmt(t.amount) }}</td>
+                  <td :class="t.balance < 0 ? 'negative' : ''">{{ fmt(t.balance) }}</td>
                   <td class="note">{{ t.note || '—' }}<span v-if="t.source === 'bank'" class="chip neutral bank-tag">bank</span></td>
                   <td class="delete-cell">
                     <button v-if="i === data.reserve.transfers.length - 1" type="button" class="delete-link" @click="deleteTransfer(t)">Delete</button>

@@ -7699,3 +7699,6 @@ At Cambridge St it takes the whole restaurant: two flat seatings over Dining Roo
   19.5 h/week × 4 paychecks at ~$39/h): zero OT in the two Tasting Collective weeks (Jan 4–10, 11–17), the other two
   paychecks at the average. Payroll taxes still follow the modeled wages (~$120 high). Reduced cook shifts on Tasting
   Collective nights are not budgeted yet (needs Erin's staffing plan). Backups for both writes deleted.
+
+## 2026-12-20: Loan Reserve running balance column
+Register.xls (through 2026-12-20) ends at $5,100. The page briefly showed $100 only because the $5,000 deposit was entered with tomorrow's date (the transfer happened that day); re-importing with the right date fixed it. The recorded-transfers table gained a Balance column (running sum, `balance` on each transfer in `server/api/cashflow.get.ts`). Transfers dated after today still don't count toward the reserve.
