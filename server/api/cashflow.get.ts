@@ -822,8 +822,11 @@ export function cashflowForYear(year: number) {
     paychecks: { inYear: paychecksInYear, extra: extraPaychecks, extraLabor: extraPaycheckLabor }
   }
 
+  // A reserve-funded payment already in the register (paid early, or catch-up + installment in one withdrawal)
+  // is no longer upcoming (2026-12-20).
+  const stillToLeave = new Set(rowsNotYetWithdrawn(reserveFundedRows, allTransfers.filter(t => t.transfer_date <= today)))
   const upcomingSorted = allLoanRows
-    .filter(r => r.payment_date >= today)
+    .filter(r => r.payment_date >= today && (!isReserveFunded(r) || stillToLeave.has(r)))
     .sort((a, b) => a.payment_date.localeCompare(b.payment_date))
   const in45 = new Date(`${today}T00:00:00Z`)
   in45.setUTCDate(in45.getUTCDate() + 45)

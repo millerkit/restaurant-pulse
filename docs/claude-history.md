@@ -7702,3 +7702,6 @@ At Cambridge St it takes the whole restaurant: two flat seatings over Dining Roo
 
 ## 2026-12-20: Loan Reserve running balance column
 Register.xls (through 2026-12-20) ends at $5,100. The page briefly showed $100 only because the $5,000 deposit was entered with tomorrow's date (the transfer happened that day); re-importing with the right date fixed it. The recorded-transfers table gained a Balance column (running sum, `balance` on each transfer in `server/api/cashflow.get.ts`). Transfers dated after today still don't count toward the reserve.
+
+## 2026-12-20: Upcoming Loan Payments drops payments already in the register
+The table (`upcomingPayments` in `server/api/cashflow.get.ts`) now leaves out reserve-funded rows that `rowsNotYetWithdrawn` matches to a register withdrawal (same rules as the reserve projection: amount within 10 days before the due date, a lender's catch-up + installment settled by one withdrawal for their sum). Dec 20, 2026: Chen, Savage, Schaefer, Gilreath, Mis, Price and Reid all match.
