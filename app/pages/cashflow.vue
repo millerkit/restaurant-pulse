@@ -12,6 +12,7 @@ type PeriodFigures = {
   freeCashFlow: { hasData: boolean, netIncome: number, depreciation: number, actualLoanInterest: number, preOpeningNonCashAddBack: number, nonCashAdjustments: { label: string, amount: number }[], reserveTransfers: number, principal: number, catchUpInterest: number, reserveFundedPrincipal: number, reserveFundedCatchUpInterest: number, freeCashFlow: number, totals: Record<string, number> }
 }
 type ReserveTransfer = { id: number, date: string, amount: number, note: string | null, balance: number, source?: 'manual' | 'bank' }
+type ReservePlan = { year: number, need: number, banked: number, stillToTransfer: number, weeks: number, avgWeeklyNeeded: number | null, nextPayment: { date: string, total: number, lenders: string[] } | null }
 type ReserveSustainability = {
   sustainYear: number
   totalDraws: number
@@ -46,6 +47,7 @@ type CashFlowResponse = {
   covenant: Covenant
   covenantScoped: Covenant
   reserve: {
+    plan: ReservePlan
     target: number, saved: number, remaining: number, currentWeeklyAmount: number | null, complete: boolean
     catchUpDate: string | null, projectedBalanceAtCatchUp: number | null, onPaceForCatchUp: boolean | null, catchUpShortfall: number | null
     transfers: ReserveTransfer[]
@@ -212,7 +214,7 @@ function fmtDate(iso: string) {
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 }
 
-const reservePct = computed(() => data.value ? Math.min(100, (data.value.reserve.saved / data.value.reserve.target) * 100) : 0)
+const reservePct = computed(() => data.value && data.value.reserve.plan.need > 0 ? Math.min(100, (data.value.reserve.plan.banked / data.value.reserve.plan.need) * 100) : 0)
 
 // ---- Record a transfer -------------------------------------------------
 function todayIso() { return new Date().toISOString().slice(0, 10) }
@@ -639,15 +641,21 @@ async function submitPlan() {
         <div class="drill-card">
           <div class="runway-head">
             <span class="name">Reserve (QBO 1002 Loan Reserve)</span>
-            <span class="nums">{{ fmt(data.reserve.saved) }} saved of {{ fmt(data.reserve.target) }} target</span>
+            <span class="nums">{{ fmt(data.reserve.saved) }} in the reserve now</span>
           </div>
           <div class="runway-track">
             <div :class="['runway-fill', reservePct >= 100 ? 'good' : 'warning']" :style="{ width: reservePct + '%' }"></div>
           </div>
           <div class="runway-foot">
-            <span v-if="data.reserve.complete" class="chip good">Target reached</span>
-            <span v-else>{{ fmt(data.reserve.remaining) }} remaining</span>
+            <span>{{ fmt(data.reserve.plan.banked) }} banked for {{ data.reserve.plan.year }}'s {{ fmt(data.reserve.plan.need) }} of loan payments</span>
             <span v-if="data.reserve.currentWeeklyAmount">Current pace: {{ fmt(data.reserve.currentWeeklyAmount) }}/week</span>
+          </div>
+          <div class="runway-foot">
+            <span>
+              Still to transfer for {{ data.reserve.plan.year }}: <strong>{{ fmt(data.reserve.plan.stillToTransfer) }}</strong>
+              <template v-if="data.reserve.plan.avgWeeklyNeeded !== null"> (about {{ fmt(data.reserve.plan.avgWeeklyNeeded) }}/week over {{ data.reserve.plan.weeks }} Mondays)</template>
+            </span>
+            <span v-if="data.reserve.plan.nextPayment">Next payment: {{ fmt(data.reserve.plan.nextPayment.total) }} on {{ fmtShort(data.reserve.plan.nextPayment.date) }} ({{ data.reserve.plan.nextPayment.lenders.join(', ') }})</span>
           </div>
 
           <div v-if="data.reserve.catchUpDate && data.reserve.projectedBalanceAtCatchUp !== null" class="catchup-projection">

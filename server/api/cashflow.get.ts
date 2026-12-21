@@ -524,7 +524,35 @@ export function cashflowForYear(year: number) {
       }
     }
 
+    // ---- The year being funded (next year from December on, else this year; 2026-12-21) ----------
+    // The reserve is a revolving balance, so the card frames it by the year's payments, not one savings target.
+    const planYear = Number(asOfIso.slice(0, 4)) + (asOfIso.slice(5, 7) === '12' ? 1 : 0)
+    const planStart = `${planYear}-01-01`
+    const planEnd = `${planYear}-12-31`
+    const r2c = (n: number) => Math.round(n * 100) / 100
+    // Every reserve-funded payment due that year, except one already paid before it began (Jones' Jan 15, 2027).
+    const planNeed = reserveFundedRows
+      .filter(r => r.payment_date >= planStart && r.payment_date <= planEnd && !(r.withdrawn_on && r.withdrawn_on < planStart))
+      .reduce((s, r) => s + r.total_payment, 0)
+    const planOpening = asOfIso < planStart ? saved : toDate.filter(t => t.transfer_date < planStart).reduce((s, t) => s + t.amount, 0)
+    const planDeposits = toDate.filter(t => t.transfer_date >= planStart && t.amount > 0).reduce((s, t) => s + t.amount, 0)
+    const planRemainingPayments = reserveDraws.filter(r => r.payment_date >= planStart && r.payment_date <= planEnd).reduce((s, r) => s + r.total_payment, 0)
+    const planStillToTransfer = Math.max(0, planRemainingPayments - saved)
+    const planWeeks = mondaysThrough(asOfIso, planEnd).length
+    const nextDrawDate = reserveDraws.map(r => r.payment_date).filter(d => d >= asOfIso).sort()[0] ?? null
+    const nextDrawRows = nextDrawDate ? reserveDraws.filter(r => r.payment_date === nextDrawDate) : []
+    const yearPlan = {
+      year: planYear,
+      need: r2c(planNeed),
+      banked: r2c(planOpening + planDeposits),
+      stillToTransfer: r2c(planStillToTransfer),
+      weeks: planWeeks,
+      avgWeeklyNeeded: planWeeks > 0 ? r2c(planStillToTransfer / planWeeks) : null,
+      nextPayment: nextDrawDate ? { date: nextDrawDate, total: r2c(nextDrawRows.reduce((s, r) => s + r.total_payment, 0)), lenders: nextDrawRows.map(r => r.lender) } : null
+    }
+
     return {
+      plan: yearPlan,
       target: reserveTarget,
       saved,
       remaining,
