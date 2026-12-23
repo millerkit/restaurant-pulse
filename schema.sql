@@ -349,7 +349,7 @@ CREATE TABLE benefit_group_plans (
 -- Each person's group plan coverage for a plan year (a null tier = not taking that coverage), keyed
 -- by Toast employee guid, set on Benefits Management. from_month = first month covered in the plan's
 -- own year. The company's share of everyone's premiums is the budget's 6062 (medical) and 6061
--- (dental), and 6065/6066 (ICHRA) are $0 in any year a plan covers (server/utils/group-benefits.ts,
+-- (dental), and 6068/6066 (ICHRA) are $0 in any year a plan covers (server/utils/group-benefits.ts,
 -- applied in loadLaborAccounts).
 CREATE TABLE benefit_elections (
   year           INTEGER NOT NULL,

@@ -13,7 +13,7 @@ type Db = Database.Database
 export const GROUP_MEDICAL_ACCOUNT = '6062' // Employer Group Health Insurance Expense
 export const GROUP_DENTAL_ACCOUNT = '6061' // Employer Group Dental Insurance Expense
 // The ICHRA the group plan replaces: $0 in any year a plan covers.
-export const ICHRA_ACCOUNTS = ['6065', '6066'] // PeopleKeep administration, Employer ICHRA Expense
+export const ICHRA_ACCOUNTS = ['6068', '6066'] // ICHRA software / administration fees, Employer ICHRA Expense
 
 function hasTables(db: Db): boolean {
   return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'benefit_group_plans'").get()

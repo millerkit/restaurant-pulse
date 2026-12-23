@@ -24,7 +24,7 @@ export default defineEventHandler(() => {
     waived: r.waived === 1 && !r.medicalTier && !r.dentalTier
   }))
 
-  // Today's ICHRA cost, as the Staffing Plan has it (the flat monthly amounts on 6065 + 6066).
+  // Today's ICHRA cost, as the Staffing Plan has it (the flat monthly amounts on 6068 + 6066).
   const ichraMonthly = (db.prepare(`
     SELECT COALESCE(SUM(s.flat_amount), 0) AS v FROM labor_position_settings s JOIN accounts a ON a.id = s.account_id
     WHERE a.account_number IN (${ICHRA_ACCOUNTS.map(() => '?').join(', ')})

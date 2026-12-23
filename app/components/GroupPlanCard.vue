@@ -2,7 +2,7 @@
 // The group health plan on Benefits Management (2026-12-12): who is eligible for the plan year, each
 // person's medical and dental coverage (or that they waived it), and what the company pays. Since
 // 2026-12-13 this is the page's only enrollment record (the ICHRA-era TBD/Enrolled/Declined marks are gone). Saving re-prices the budget's benefit
-// lines (6062 medical, 6061 dental; the ICHRA lines 6065/6066 go to $0), see
+// lines (6062 medical, 6061 dental; the ICHRA lines 6068/6066 go to $0), see
 // server/utils/group-benefits.ts. Rates and the company's share are edited at the bottom.
 import { DENTAL_TIERS, MEDICAL_TIERS, TIER_LABELS, electionMonthly, planMonthlyTotals, type DentalTier, type GroupPlan, type MedicalTier } from '#shared/utils/group-benefits'
 

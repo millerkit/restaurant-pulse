@@ -165,14 +165,14 @@ export default defineEventHandler((event) => {
   }
   // How much of a current-month account's budget should have posted by today.
   // Labor posts on Friday payrolls (counted through yesterday: the sync runs mornings),
-  // except ICHRA Administration (6065), a once-a-month charge. Variable opex other than the
+  // except ICHRA Administration (6068), a once-a-month charge. Variable opex other than the
   // sales-driven processing fees (62xx) posts as monthly bills with no known date, so it is
   // judged against the whole month's budget (it can be over, never "behind"). COGS and
   // processing fees accrue with service nights, except Stripe Fees (6210), which post in
   // monthly lumps since Chef's Counter left Stripe (2026-12-18) and are judged like a bill.
   function paceFactorFor(category: 'cogs' | 'labor' | 'opex', num: string | null, year: number, month: number): number {
     if (category === 'labor') {
-      if (num === '6065') return asOfDay >= 2 ? 1 : 0
+      if (num === '6068') return asOfDay >= 2 ? 1 : 0
       return payrollFractionThrough(year, month, asOfDay - 1)
     }
     if (category === 'opex' && (!(num ?? '').startsWith('62') || num === '6210')) return 1

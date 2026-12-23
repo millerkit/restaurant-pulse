@@ -83,7 +83,7 @@ if (!hasIsHidden) {
 // be told by hand since there's no live QBO connection to infer it from.
 const HOURLY = ['6012', '6016', '6018', '6019', '6021', '6023', '6025', '6031', '6032', '6033', '6035', '6037', '6038', '6039', '6044']
 const SALARY = ['6059', '6051', '6054', '6055', '6056', '6057', '6058']
-const FLAT = ['6003', '6006', '6015', '6061', '6062', '6063', '6065', '6066']
+const FLAT = ['6003', '6006', '6015', '6061', '6062', '6063', '6068', '6066']
 const OVERTIME = { 6026: 'boh', 6036: 'foh' }
 const TAX = { 6083: 'futa', 6084: 'medicare', 6085: 'pfml_ma', 6086: 'social_security', 6087: 'suta_ma' }
 
