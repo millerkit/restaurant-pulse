@@ -7725,5 +7725,8 @@ All written to production with Kit's approval; the diff script saved a backup fi
 - **Inactive OT accounts** 6017/6020/6027: Dec 2026 budget ($2,680) set to $0.
 - **OpenTable incentive** moved in the budget from 6305 to 6306, where actuals now post: 6306 -$5,000 in Dec 2026 and
   Jan-Jul 2027; 6305 $568.33 for Jan-Jul 2027. The 2027 net is unchanged; December 2026 opex budget is $5,000 lower.
-- **Open (Kit to confirm)**: several 2027 expense lines look like Aug-Oct 2026 monthly averages. 6822 $1,629 vs ~$250 actual;
-  6945 $37 vs ~$350; 7010 $420 vs $0 in Nov-Dec; 6625 $217 (one $650 charge); 6605 and 6523 $0 (periodic bills).
+- **2027 expense lines, confirmed by Kit** (the old flat amounts looked like Aug-Oct 2026 averages): 6822 $247 a month (Sep-Dec
+  average, December to the 22nd); 6945 $365; 7010 $0 (also Dec 2026); 6605 Grease Trap every 3 months, $475 in Feb/May/Aug/Nov 2027;
+  6523 Water & Sewer every 3 months, $166 in Dec 2026 and Mar/Jun/Sep/Dec 2027. Net 2027 opex -$15,124.
+- **Open**: 6625 Pest Control should bill monthly but none has posted since the $650 first visit to the new location (Aug);
+  2027 stays at $216.67 a month until real bills show the rate.
