@@ -7730,3 +7730,5 @@ All written to production with Kit's approval; the diff script saved a backup fi
   6523 Water & Sewer every 3 months, $166 in Dec 2026 and Mar/Jun/Sep/Dec 2027. Net 2027 opex -$15,124.
 - **Open**: 6625 Pest Control should bill monthly but none has posted since the $650 first visit to the new location (Aug);
   2027 stays at $216.67 a month until real bills show the rate.
+- **Inactive OT, Oct and Nov 2026** (Kit, later the same day): 6017/6020/6027 set to $0 too. Old values Oct $960 / $1,010 / $710,
+  Nov $770 / $810 / $570. Kitchen OT posts to 6026 BOH OT, which keeps its own budget.
