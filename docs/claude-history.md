@@ -7776,3 +7776,10 @@ All written to production with Kit's approval; the diff script saved a backup fi
   the 2027 budget by about -$5K sales, -$3K net.
 - Those drinks-only counter sales are not in the budget either way (the plan never seats the counter on those nights).
 - The stored automatic value updates at the first forecast refresh after deploy (nightly sync, or any Capacity save).
+
+## 2026-12-23: Capacity page's Actual columns match the automatic spend
+
+- The counter fix above was deployed the same day (commit 82f3d53).
+- `/api/capacity/area-actuals` now returns `blendForRange`'s per-area figures, so the Actual (this month / last month)
+  columns leave out closed nights, buyouts, events and holidays. Before, December showed bar $105 (a buyout rung at the
+  bar) and Chef's Counter $222; on the same data they read $70 and $255. November: $93 / $69 / $37 / $272.

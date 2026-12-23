@@ -269,7 +269,7 @@ function replacedTitle(month: number): string {
 // Per-Cover Revenue (Total) column so it reads as "assumed vs. actually
 // happening" rather than a separate table. Display only: the automatic
 // spend per guest (server/utils/capacity-forecast.ts) uses closed months.
-type AreaActualsRow = { areaId: number, covers: number, revenue: number, foodRevenue: number | null, beverageRevenue: number | null, perCover: number | null }
+type AreaActualsRow = { areaId: number, covers: number, revenue: number, perCover: number | null }
 type AreaActualsPeriod = { start: string, end: string, cappedAt: string, perArea: AreaActualsRow[] }
 const { data: areaActualsData } = await useFetch<{ asOfDate: string | null, thisMonth: AreaActualsPeriod | null, lastMonth: AreaActualsPeriod | null }>('/api/capacity/area-actuals')
 function areaActualPerCover(areaId: number, period: 'thisMonth' | 'lastMonth'): number | null {
@@ -921,7 +921,7 @@ async function save() {
             <ul class="section-note note-list">
               <li>Seats, turns per night and closures are set in <NuxtLink to="/settings">Settings › Restaurant Setup</NuxtLink>; capacity is seats × turns, and Outdoor is closed Nov–Apr.</li>
               <li>Spend per guest is <strong>automatic</strong>: each area follows its real Toast spend over the last two closed months, updated when a month closes. Type over a figure to <strong>pin</strong> it (for a price you set on purpose); pinned figures stay until you click "Use automatic".</li>
-              <li>Actual This/Last Month is real Toast covers/revenue by area, for comparison — see the Covers &amp; Spend page for the blended (non-area) version.</li>
+              <li>Actual This/Last Month is real Toast spend per guest by area, on open nights only (no buyouts or events).</li>
             </ul>
           </div>
           <div class="pl-table-card">

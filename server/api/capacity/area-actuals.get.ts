@@ -6,7 +6,10 @@
 // schema.sql). "This month" is capped at the latest date
 // daily_toast_area_metrics actually has data for, not today's calendar
 // date — mirrors capacity.get.ts's own asOfDate pattern, since Toast sync
-// freshness can lag a day or two behind the wall clock.
+// freshness can lag a day or two behind the wall clock. Open nights only, without buyouts, events or
+// holidays (2026-12-23): the rule in server/utils/capacity-actuals.ts.
+import { blendForRange } from '../../utils/capacity-actuals'
+
 function monthRange(year: number, month: number): { start: string; end: string } {
   const start = `${year}-${String(month).padStart(2, '0')}-01`
   const nextMonth = month === 12 ? { y: year + 1, m: 1 } : { y: year, m: month + 1 }
@@ -29,24 +32,8 @@ export default defineEventHandler(() => {
   const lastMonthDate = new Date(Date.UTC(asOfYear, asOfMonthNum - 2, 1))
   const lastMonthRange = monthRange(lastMonthDate.getUTCFullYear(), lastMonthDate.getUTCMonth() + 1)
 
-  const sumForRange = (start: string, end: string) => {
-    const cappedEnd = end > asOfDate ? asOfDate : end
-    if (start > cappedEnd) return areas.map(a => ({ areaId: a.id, covers: 0, revenue: 0, foodRevenue: null as number | null, beverageRevenue: null as number | null, perCover: null as number | null }))
-    const rows = db.prepare(`
-      SELECT area_id AS areaId, SUM(covers) AS covers, SUM(revenue) AS revenue,
-        SUM(food_revenue) AS foodRevenue, SUM(beverage_revenue) AS beverageRevenue
-      FROM daily_toast_area_metrics
-      WHERE date BETWEEN ? AND ?
-      GROUP BY area_id
-    `).all(start, cappedEnd) as { areaId: number; covers: number; revenue: number; foodRevenue: number | null; beverageRevenue: number | null }[]
-    const byArea = new Map(rows.map(r => [r.areaId, r]))
-    return areas.map((a) => {
-      const r = byArea.get(a.id)
-      const covers = r?.covers ?? 0
-      const revenue = r?.revenue ?? 0
-      return { areaId: a.id, covers, revenue, foodRevenue: r?.foodRevenue ?? null, beverageRevenue: r?.beverageRevenue ?? null, perCover: covers > 0 ? revenue / covers : null }
-    })
-  }
+  // The same nights as the automatic spend per guest (blendForRange), so the two columns agree.
+  const sumForRange = (start: string, end: string) => blendForRange(db, start, end > asOfDate ? asOfDate : end).perArea
 
   const thisMonth = { ...thisMonthRange, cappedAt: thisMonthRange.end > asOfDate ? asOfDate : thisMonthRange.end, perArea: sumForRange(thisMonthRange.start, thisMonthRange.end) }
   const lastMonth = { ...lastMonthRange, cappedAt: lastMonthRange.end > asOfDate ? asOfDate : lastMonthRange.end, perArea: sumForRange(lastMonthRange.start, lastMonthRange.end) }

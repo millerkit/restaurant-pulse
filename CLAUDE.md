@@ -197,7 +197,8 @@ the nightly sync, after any input save, and lazily on page load (`refreshForecas
 `refreshForecastsAfterChange`, `ensureForecastsFresh` in `server/utils/capacity-forecast.ts`).
 - **Capacity drivers** (Planning › Capacity): per-area **spend per guest** = the area's real Toast blend
   over the two most recently closed, fully synced months (≥ 30 covers), only nights the area was open (no
-  Sunday or closed-Tuesday drinks-only guests at Chef's Counter; 2026-12-23), updated at month close.
+  Sunday or closed-Tuesday drinks-only guests at Chef's Counter; 2026-12-23), updated at month close. The Capacity page's
+  Actual columns use the same function (`blendForRange`).
   **Expected covers per night** for every month that hasn't started = Cambridge St's de-seasonalized demand
   level (`coversPerNightLevel`, covers per regular night since the move, **full months only** (≥ 15 regular nights;
 the June 2026 opening nights are out, 2026-11-19)) × that month's covers index, split
