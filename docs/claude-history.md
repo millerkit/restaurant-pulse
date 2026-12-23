@@ -7711,3 +7711,19 @@ Sustaining card (Cash & Loans) leads with one flat weekly transfer from now thro
 
 ## 2026-12-21: Loan Reserve card framed by the year's payments, not the Dec 20 target
 The $61,693 "target" was the Dec 20, 2026 catch-up + first installment, already paid, so the bar (balance ÷ target) no longer meant anything. The reserve is a revolving balance, so the card now shows the balance, a bar of what's banked for the funded year's payments (opening balance + that year's deposits ÷ the year's reserve-funded payments, excluding a row prepaid before the year, e.g. Jones Jan 15, 2027), what's still to transfer (remaining payments − balance, and per Monday), and the next payment. `reserve.plan` in `reserveProgress` (`server/api/cashflow.get.ts`); the funded year is next year from December on, else this year. On the Dec 21, 2026 register: $5,100 banked of $255,243, $250,143 still to transfer (~$4,632/week over 54 Mondays), next payment Jan 12 (SBA $6,161). `target`/`remaining` stay in the payload (Home › Summary uses `target` for the catch-up sentence).
+
+## Budget check and fixes (2026-12-23)
+
+All written to production with Kit's approval; the diff script saved a backup first.
+
+- **Utility recode**: an electric bill entered as gas and then fixed in QBO came through on the normal sync; no script needed.
+- **6610 Hood Cleaning** (every 6 months, Kit): $1,000 in Dec 2026, Jun 2027 and Dec 2027; the other 2027 months went from $334 to $0.
+- **Stale actuals**: 20 accounts in 2026 differed from QBO (entries moved between accounts; largest 6305/6306, $15,000 each way).
+  Fixed with `diff-qbo-pl.mjs --since=2026-01-01 --until=2026-12-22 --fix`; re-run showed 0 differences.
+- **ICHRA admin fee is account 6068, not 6065**: production has no 6065, so the group plan never zeroed it and 2027 budgeted
+  $300 a month. Code changed (commit 758e4d8), 2027 set to $0, confirmed still $0 after a sync.
+- **Inactive OT accounts** 6017/6020/6027: Dec 2026 budget ($2,680) set to $0.
+- **OpenTable incentive** moved in the budget from 6305 to 6306, where actuals now post: 6306 -$5,000 in Dec 2026 and
+  Jan-Jul 2027; 6305 $568.33 for Jan-Jul 2027. The 2027 net is unchanged; December 2026 opex budget is $5,000 lower.
+- **Open (Kit to confirm)**: several 2027 expense lines look like Aug-Oct 2026 monthly averages. 6822 $1,629 vs ~$250 actual;
+  6945 $37 vs ~$350; 7010 $420 vs $0 in Nov-Dec; 6625 $217 (one $650 charge); 6605 and 6523 $0 (periodic bills).
