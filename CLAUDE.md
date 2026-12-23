@@ -207,11 +207,12 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   average at the same location, recent years weighted double (Jan–May lean 2/3 on 2026 Mass Ave), scaled to
   average 100. Cambridge St months join once it has 12 full months. See history. The current month is never recomputed. Rows are per calendar month and
   reused every year (a closed month's row is next year's forecast). Pins: `capacity_areas.follow_actuals`
-  (1 = automatic), `capacity_area_seasonality.pinned`. Chef's Counter spend per guest is pinned at
-  $190/$50; covers Jan–Apr pinned at 7 (re-check after February 2027 actuals).
-  **January guests are pinned (2026-12-19)** at Dining Room 55, Bar 20, Salon 6, Chef's Counter 10 (91, was 101 automatic):
-  Mass Ave's Tasting Collective nights (11 in Jan 2025, 9 in Jan 2026) filled weeknights and lift January's covers index
-  from ~98 to 108. Unpin (↺) once Cambridge St has its own January in the index.
+  (1 = automatic), `capacity_area_seasonality.pinned`.
+  **Goals aligned to actuals (2026-12-23, Kit)**: pinned per night: Bar 16 and Salon 4 in Jan–Apr, Nov, Dec (June 19 / 6);
+  Dining Room no higher than 53 (Jan, Feb, Apr, May, Jun, Dec pinned at 53); Chef's Counter 9 before closure uplift in
+  Jan, Feb, Jun. Chef's Counter spend per guest pinned at $190/$65 (the automatic blend is pulled down by drinks-only
+  guests at counter seats on nights without the prix fixe); other areas' spend stays automatic. Re-check after
+  February 2027 actuals. January's earlier pin (2026-12-19, Tasting Collective lift in the covers index) is superseded.
 - **Capacity grid rows are each month's next occurrence** (this month and later = this year, earlier = next year), so
   its Projected Revenue equals the Sales Plan's food + beverage budget for that month (fixed 2026-11-17; see history).
 - **Covers values are per Tue–Sun night before any weekly area closure**; a closure (e.g. Chef's Counter

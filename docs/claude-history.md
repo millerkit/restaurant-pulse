@@ -7744,3 +7744,23 @@ All written to production with Kit's approval; the diff script saved a backup fi
   Labor showed $9,235, ▲ +$1,831; an unsaved rent edit moved its projection. Typecheck count unchanged (234).
 - The books were right: the Nov 27 paycheck had gone to 6066 ICHRA by mistake, and the Dec 4 JE reverses it there and
   books the salary to 6059, with $350.10 of absorbed overpayment.
+
+## 2026-12-23: Capacity goals aligned to actuals (Kit)
+
+- **Why**: bar and salon goals in winter (20 / 7 in December) were never reached; they assume Outdoor's guests move
+  indoors. Regular nights Nov 1 to Dec 22: Dining Room 53.2 a night at $95, Bar 16.6 at $69, Salon 4.3 at $39,
+  Chef's Counter about 10 at $265 (December: 10.5 at $255). The automatic counter spend ($238) includes drinks-only
+  guests seated at the counter on Sundays and closed Tuesdays.
+- **Entered in production** on Planning › Capacity (no code change): 23 guest cells pinned and Chef's Counter spend
+  pinned at $190 food / $65 beverage. Before values: `data/backups/before-capacity-goals-2026-12-23.sqlite` (local,
+  not committed; `capacity_areas`, `capacity_area_seasonality`, `budget_targets`).
+- **Budget effect** (checked against production after the save, matched the estimate to the dollar): 2027 sales
+  $2,629,911 → $2,539,721, net -$19,379 → -$50,405. January sales $213,674 → $199,403. Expected after the automatic
+  spend update at December's close (February on): about $2.573M sales, -$27K net.
+- **Method for estimating**: production tables (no tokens, user list or reservations) loaded into an in-memory database
+  and run through `refreshBudgetForecast` / `refreshLaborForecast` with jiti; the unchanged run reproduced production's
+  budget with 0 rows different.
+- **Noted, not changed**: dine-in sales in QuickBooks run about 3% above the sum of the area totals the goals are built
+  from. Covers & Spend's whole-restaurant December goal (90) is still the 1st-of-month snapshot, while its area goals
+  show the new figures. Dated buyouts are budgeted above their price (price - weekly-goal night, added to the Capacity
+  model's night), about $6K across January 2027's five.
