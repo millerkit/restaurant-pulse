@@ -96,6 +96,9 @@ type AreaTrailing = {
   coversPerNight: number | null, perCover: number | null
 }
 
+import { plannedBuyouts } from '../utils/budget-forecast'
+import { createCapacityModel } from '../utils/capacity-model'
+
 export default defineEventHandler(() => {
   const db = useDb()
 
@@ -167,24 +170,35 @@ export default defineEventHandler(() => {
 
   // ---- buyout weekday rates/targets (see comment above) ----
   const buyoutRates = loadBuyoutRates(db)
-  const buyoutWeekdays = buyoutWeekdaysFor(buyoutRates)
+  // A buyout replaces the night the Capacity forecast counts (the budget's rule), not the weekly goal's night:
+  // each weekday's normal night is its average forecast night over the model year.
+  const model = createCapacityModel(db, `${modelYear}-01-01`, `${modelYear}-12-31`)
+  const forecastNights = new Map<number, number[]>()
+  for (let d = new Date(`${modelYear}-01-01T00:00:00Z`); d.getUTCFullYear() === modelYear; d.setUTCDate(d.getUTCDate() + 1)) {
+    const iso = d.toISOString().slice(0, 10)
+    if (d.getUTCDay() === 1 || model.replaced.has(iso)) continue
+    const list = forecastNights.get(d.getUTCDay()) ?? []
+    list.push(model.nightlyExpectedOn(iso).revenue)
+    forecastNights.set(d.getUTCDay(), list)
+  }
+  const buyoutWeekdays = buyoutWeekdaysFor(buyoutRates).map((w) => {
+    const list = forecastNights.get(w.dow) ?? []
+    return { ...w, dollarTarget: list.length ? list.reduce((t, v) => t + v, 0) / list.length : null }
+  })
 
   // Dated buyouts already on the Sales Plan (special_nights) for modelYear, per weekday: how many,
-  // and the revenue they add (price - that weekday's normal night). These are already in the
+  // and the revenue they add (price - that date's forecast night). These are already in the
   // automatic budget (currentAnnual.revenue client-side), so they're shown for context only and
   // never added into the simulation's own revenue delta. The client's buyout count input stays a
   // pure delta on top: "how many *more* buyouts than what's already booked."
-  const bookedRows = db.prepare(`
-    SELECT CAST(strftime('%w', date) AS INTEGER) AS dow, expected_revenue AS price
-    FROM special_nights WHERE kind = 'buyout' AND date BETWEEN ? AND ?
-  `).all(`${modelYear}-01-01`, `${modelYear}-12-31`) as { dow: number, price: number }[]
   const buyoutBookedByDow: Record<number, number> = {}
   const buyoutBookedRevenueByDow: Record<number, number> = {}
-  for (const r of bookedRows) {
-    const normal = buyoutWeekdays.find(w => w.dow === r.dow)?.dollarTarget
-    if (normal == null) continue
-    buyoutBookedByDow[r.dow] = (buyoutBookedByDow[r.dow] ?? 0) + 1
-    buyoutBookedRevenueByDow[r.dow] = (buyoutBookedRevenueByDow[r.dow] ?? 0) + (r.price - normal)
+  for (let month = 1; month <= 12; month++) {
+    for (const buyout of plannedBuyouts(db, modelYear, month)) {
+      const dow = new Date(`${buyout.date}T00:00:00Z`).getUTCDay()
+      buyoutBookedByDow[dow] = (buyoutBookedByDow[dow] ?? 0) + 1
+      buyoutBookedRevenueByDow[dow] = (buyoutBookedRevenueByDow[dow] ?? 0) + buyout.increment
+    }
   }
 
   // ---- ongoing retail context (4300 Retail Sales' leaf accounts) ----

@@ -7783,3 +7783,15 @@ All written to production with Kit's approval; the diff script saved a backup fi
 - `/api/capacity/area-actuals` now returns `blendForRange`'s per-area figures, so the Actual (this month / last month)
   columns leave out closed nights, buyouts, events and holidays. Before, December showed bar $105 (a buyout rung at the
   bar) and Chef's Counter $222; on the same data they read $70 and $255. November: $93 / $69 / $37 / $272.
+
+## 2026-12-23: Buyout nights are budgeted at their price
+
+- **Bug**: the budget added (buyout price - the weekly goal's weekday night) on top of the Capacity forecast's night.
+  The two nights differ, so January 2027's five Tasting Collective buyouts ($8,510) were budgeted at $8,731-$9,384.
+- **Fix**: `plannedBuyouts` / `plannedBuyoutIncrement` (`server/utils/budget-forecast.ts`) subtract the Capacity
+  model's night for the date (0 on a Monday, when it counts none). Used by the budget and Breakeven; the Sales Plan's
+  buyout note reads the same figures (`dated` on `/api/budget/buyout-plan`) and What-If's normal night per weekday is
+  now the average forecast night. Sales Strategy and the annual plan already compared with the forecast night.
+- **Checked on a copy of production data**: January sales $199,403 -> $196,049, net -$16,786 -> -$19,146; all five
+  nights budget at $8,510. Feb-Apr and Jul payroll taxes move by a few dollars (FUTA/SUTA cap timing). Typecheck
+  count unchanged (234).

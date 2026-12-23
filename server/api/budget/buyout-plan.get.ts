@@ -4,6 +4,8 @@
 // counts this route used to return were removed 2026-11-12; hypothetical buyouts live on the
 // What-If page. Rates/weekday math lives in server/utils/buyout-rates.ts.
 
+import { plannedBuyouts } from '../../utils/budget-forecast'
+
 export default defineEventHandler((event) => {
   const query = getQuery(event)
   const year = Number(query.year)
@@ -13,5 +15,6 @@ export default defineEventHandler((event) => {
   }
   const rates = loadBuyoutRates(useDb())
   const weekdays = buyoutWeekdaysFor(rates, `${year}-${String(month).padStart(2, '0')}-01`)
-  return { year, month, rates, weekdays }
+  // dated: the month's dated buyouts with what each adds, the same figures the budget uses.
+  return { year, month, rates, weekdays, dated: plannedBuyouts(useDb(), year, month) }
 })

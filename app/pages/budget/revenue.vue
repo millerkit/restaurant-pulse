@@ -560,16 +560,19 @@ function pinTitle(acc: BudgetAccount): string {
 type BuyoutWeekday = { dow: number, label: string, short: string, dollarTarget: number | null, rate: number }
 const buyoutRates = ref<{ weekdayRate: number, weekendRate: number } | null>(null)
 const buyoutWeekdays = ref<BuyoutWeekday[]>([])
+const datedBuyouts = ref<{ date: string, price: number, normalNight: number, increment: number }[]>([])
 async function loadBuyoutPlan() {
   try {
-    const result = await $fetch<{ rates: { weekdayRate: number, weekendRate: number }, weekdays: BuyoutWeekday[] }>(
+    const result = await $fetch<{ rates: { weekdayRate: number, weekendRate: number }, weekdays: BuyoutWeekday[], dated: typeof datedBuyouts.value }>(
       '/api/budget/buyout-plan', { query: { year: YEAR, month: editMonth.value } }
     )
     buyoutRates.value = result.rates
     buyoutWeekdays.value = result.weekdays
+    datedBuyouts.value = result.dated
   } catch {
     buyoutRates.value = null
     buyoutWeekdays.value = []
+    datedBuyouts.value = []
   }
 }
 onMounted(loadBuyoutPlan)
@@ -604,15 +607,7 @@ async function saveBuyoutRates() {
   }
 }
 
-// Dated buyouts feed the budget: each adds (its price − that weekday's normal night). A
-// weekday with no normal-night target yet contributes nothing.
-const datedBuyouts = computed(() => specialNights.value
-  .filter(n => n.kind === 'buyout')
-  .map((n) => {
-    const w = buyoutWeekdays.value.find(x => x.dow === utcDow(n.date))
-    const normal = w?.dollarTarget ?? null
-    return { date: n.date, expected: n.expectedRevenue, normal, increment: normal != null ? n.expectedRevenue - normal : 0 }
-  }))
+// Dated buyouts feed the budget: each adds (its price − the night the Capacity forecast counts for that date).
 const datedBuyoutIncrement = computed(() => datedBuyouts.value.reduce((sum, b) => sum + b.increment, 0))
 watch(editMonth, () => {
   actionStatus.value = 'idle'
@@ -1029,9 +1024,9 @@ function formatNightDate(iso: string) {
           <div class="quiet-note small">
             <template v-if="datedBuyouts.length">
               Buyouts in {{ MONTH_NAMES[editMonth - 1] }} add
-              <strong>+${{ Math.round(datedBuyoutIncrement).toLocaleString() }}</strong> over the normal nights they replace<template v-if="datedBuyouts.some(b => b.normal == null)"> (a night with no normal-night average yet isn't counted)</template>.
+              <strong>+${{ Math.round(datedBuyoutIncrement).toLocaleString() }}</strong> over the normal nights they replace.
             </template>
-            A buyout's price swaps out that weekday's normal night, so only the difference is new revenue; it reaches the budget automatically for months that haven't started. Hypothetical, undated buyouts belong on the <NuxtLink to="/revenue-modeling">What-If</NuxtLink> page. An event's revenue is budgeted to Event Sales (4145/4150 on-site, 4175/4180 off-site) or Catering (4210/4230); type over one of those lines in the table below to pin your own number.
+            A buyout's price swaps out that night's forecast, so only the difference is new revenue; it reaches the budget automatically for months that haven't started. Hypothetical, undated buyouts belong on the <NuxtLink to="/revenue-modeling">What-If</NuxtLink> page. An event's revenue is budgeted to Event Sales (4145/4150 on-site, 4175/4180 off-site) or Catering (4210/4230); type over one of those lines in the table below to pin your own number.
           </div>
         </div>
 

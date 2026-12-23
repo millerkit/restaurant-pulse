@@ -33,7 +33,6 @@ import type Database from 'better-sqlite3'
 import { createCapacityModel } from './capacity-model'
 import { loadSpecialNights } from './special-nights'
 import { NEW_LOCATION_START } from './weekly-targets'
-import { buyoutWeekdaysFor, loadBuyoutRates } from './buyout-rates'
 
 type Db = Database.Database
 
@@ -196,25 +195,24 @@ function salesMix(db: Db): { foodShare: number, beverageWeights: Map<string, num
   }
 }
 
-// Extra sales dated buyouts add to a month (above the normal nights they displace):
-// each adds (its price - that weekday's normal night). Undated "hoped-for" buyout counts
-// were removed 2026-11-12; hypothetical buyouts belong on the What-If page.
+// Dated buyouts and what each adds to its month: price - the night the Capacity projection already counts
+// for that date (none on a Monday), so a buyout night is budgeted at its price. Until 2026-12-23 the night
+// subtracted was the weekly goal's weekday night, which left the gap between the two in the budget.
+// Undated "hoped-for" buyout counts were removed 2026-11-12; hypothetical buyouts belong on the What-If page.
+export type PlannedBuyout = { date: string, price: number, normalNight: number, increment: number }
+export function plannedBuyouts(db: Db, year: number, month: number): PlannedBuyout[] {
+  const from = `${year}-${pad(month)}-01`, to = monthEnd(year, month)
+  const nights = [...loadSpecialNights(db, from, to).values()].filter(n => n.kind === 'buyout')
+  if (nights.length === 0) return []
+  const model = createCapacityModel(db, from, to)
+  return nights.sort((a, b) => a.date.localeCompare(b.date)).map((n) => {
+    const isMonday = new Date(`${n.date}T00:00:00Z`).getUTCDay() === 1
+    const normalNight = isMonday ? 0 : model.nightlyExpectedOn(n.date).revenue
+    return { date: n.date, price: n.expectedRevenue, normalNight, increment: n.expectedRevenue - normalNight }
+  })
+}
 export function plannedBuyoutIncrement(db: Db, year: number, month: number): { total: number } {
-  const monthStartIso = `${year}-${pad(month)}-01`
-  let weekdays: ReturnType<typeof buyoutWeekdaysFor> = []
-  try {
-    weekdays = buyoutWeekdaysFor(loadBuyoutRates(db), monthStartIso)
-  } catch {
-    return { total: 0 }
-  }
-  let total = 0
-  for (const n of loadSpecialNights(db, monthStartIso, monthEnd(year, month)).values()) {
-    if (n.kind !== 'buyout') continue
-    const w = weekdays.find(x => x.dow === new Date(`${n.date}T00:00:00Z`).getUTCDay())
-    if (!w || w.dollarTarget == null) continue
-    total += n.expectedRevenue - w.dollarTarget
-  }
-  return { total }
+  return { total: plannedBuyouts(db, year, month).reduce((t, b) => t + b.increment, 0) }
 }
 
 // What a month's dated special nights add to the budget beyond the Capacity projection:
