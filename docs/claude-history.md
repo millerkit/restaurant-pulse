@@ -7732,3 +7732,15 @@ All written to production with Kit's approval; the diff script saved a backup fi
   2027 stays at $216.67 a month until real bills show the rate.
 - **Inactive OT, Oct and Nov 2026** (Kit, later the same day): 6017/6020/6027 set to $0 too. Old values Oct $960 / $1,010 / $710,
   Nov $770 / $810 / $570. Kitchen OT posts to 6026 BOH OT, which keeps its own budget.
+
+## 2026-12-23: Budget page rows use the shared month-end projection
+
+- Kit saw 6059 Beverage Director projected at $10,455 for December. `edit.vue`'s per-account and category rows still had
+  their own copy of the projection rules (`computedAccountProjected`), without the salaried-line rule, so they scaled
+  3 of 5 paychecks up to 5 ($6,273.18 × 5/3), extra pay included. Correct: $6,273.18 + 2 × $1,480.77 = $9,234.72.
+- The copy is deleted. A leaf row now reads `currentMonthProjection` (`projectCurrentMonth`); while the current month's
+  tab is open that projection is fed the unsaved draft budget, so lump lines still follow what's typed.
+- Verified locally with December postings added to a backed-up database (restored afterwards): the row, its parents and
+  Labor showed $9,235, ▲ +$1,831; an unsaved rent edit moved its projection. Typecheck count unchanged (234).
+- The books were right: the Nov 27 paycheck had gone to 6066 ICHRA by mistake, and the Dec 4 JE reverses it there and
+  books the salary to 6059, with $350.10 of absorbed overpayment.

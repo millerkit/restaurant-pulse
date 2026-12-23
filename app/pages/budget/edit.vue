@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
 import { CATEGORIES, CATEGORY_DIRECTION, CATEGORY_LABEL, MONTH_NAMES, type BudgetAccount, type Category, type MonthData, countPaydays, currentAsOfDay, currentAsOfMonth, daysInMonth, hybridYearExpectedToDate, hybridYearTotals, hybridYearTotalsPastActual, isMonthClosed, isMonthCurrent, monthCategoryBudget, monthsElapsedInYear, netIncome, paceStatus, tintRowClass, tintRowStyle, useActualsYear, useBudgetYear, useBudgetYearSelection, varianceTint } from '~/composables/useBudgetData'
-import { budgetFloor, coreRevenueShares, projectRevenueLeaf, type NightlyProjectionSummary } from '~/utils/revenueProjection'
-import { operatingFractionForMonth as operatingFractionFor, projectCurrentMonth, projectionRule, projectToastFees, TOAST_FEES_ACCOUNT_NUMBER, type ToastFeesContext } from '~/utils/monthProjection'
+import type { NightlyProjectionSummary } from '~/utils/revenueProjection'
+import { projectCurrentMonth, type ToastFeesContext } from '~/utils/monthProjection'
 
 useHead({ title: `${site.restaurantName} — Budget` })
 
@@ -247,18 +247,13 @@ function onAmountBlur(accountId: number) {
 const selectedMonthAccountActuals = ref<Record<number, number>>({})
 const selectedMonthHasActuals = ref(false)
 // Latest real labor posting date in the selected month (see
-// laborPayrollFraction below and actuals-by-account.get.ts) — drives the
-// payroll-cycle-aware labor projection, replacing the straight-line one.
+// laborPayrollBasis below and actuals-by-account.get.ts), for the Labor note.
 const selectedMonthLaborLatestDate = ref<string | null>(null)
-const selectedMonthLatestSynced = ref<string | null>(null)
-const selectedMonthWeekdayWeights = ref<Record<number, number> | null>(null)
 watch(editMonth, async (month) => {
   if (!isMonthClosed(YEAR, month) && !isMonthCurrent(YEAR, month)) {
     selectedMonthAccountActuals.value = {}
     selectedMonthHasActuals.value = false
     selectedMonthLaborLatestDate.value = null
-    selectedMonthLatestSynced.value = null
-    selectedMonthWeekdayWeights.value = null
     return
   }
   try {
@@ -268,14 +263,10 @@ watch(editMonth, async (month) => {
     selectedMonthAccountActuals.value = map
     selectedMonthHasActuals.value = result.accounts.length > 0
     selectedMonthLaborLatestDate.value = result.laborLatestDate
-    selectedMonthLatestSynced.value = result.latestSyncedDate
-    selectedMonthWeekdayWeights.value = result.weekdayWeights
   } catch {
     selectedMonthAccountActuals.value = {}
     selectedMonthHasActuals.value = false
     selectedMonthLaborLatestDate.value = null
-    selectedMonthLatestSynced.value = null
-    selectedMonthWeekdayWeights.value = null
   }
 }, { immediate: true })
 
@@ -410,88 +401,21 @@ function categoryActualTotal(cat: Category): number {
   return roots.reduce((sum, a) => sum + computedAccountActual(a), 0)
 }
 
-// Projection of the current month's final total: actual so far, scaled up
-// by the fraction of the month elapsed. A simple scalar multiply, so
-// projecting a parent's already-summed actual gives the same result as
-// summing each child's own projection — no separate recursive walk needed.
-// Most categories use the Tue-Sun operating-day fraction
-// (monthExpectedFraction). Labor is the exception: it's dominated by
-// payroll paid every Friday — a lump on the pay date, not a cost that
-// accrues evenly across operating days — so straight-line proration badly
-// understates the month's last payroll run before it posts (a restaurant
-// 92% through its operating days can still have a quarter of the month's
-// payroll unpaid). Labor instead prorates by payroll cycles
-// (laborPayrollFraction). Same class of fix as opexLumpSumPostingDays for
-// rent/loan interest in useBudgetData.ts.
-function projectFromActual(actual: number, category?: Category): number {
-  const fraction = (category === 'labor' && laborPayrollFraction.value !== null)
-    ? laborPayrollFraction.value
-    : monthExpectedFraction.value
-  if (fraction <= 0) return actual
-  return actual / fraction
-}
-// Which projection rule a leaf account gets. Only some costs accrue at a steady
-// rate; most opex posts as one or two lumps a month (rent, utilities, insurance,
-// subscriptions), so straight-lining a half-month of actuals either invents an
-// overrun that isn't real (rent paid on the 1st, "projected" to double) or an
-// underrun (a bill not posted yet). Rules, per the user (2026-10-24):
-//   - 'steady'  — COGS, revenue (this page's read-only revenue rows), and the
-//                 Toast Fees (6220): constant-rate projection from actuals. In the current
-//                 month Toast Fees follow the projected dine-in sales instead (projectToastFees,
-//                 app/utils/monthProjection.ts); Stripe Fees are 'lump' since 2026-12-18.
-//   - 'payroll' — labor except ICHRA: the Friday-payroll-cycle projection above
-//                 (wages, payroll taxes, PTO all post with the Friday runs).
-//   - 'lump'    — everything else, incl. ICHRA (monthly charges) and other
-//                 income/expense: projected = the larger of actual-to-date and the
-//                 budget. A real overrun already posted still flags; an unposted bill
-//                 is assumed to land at budget, so it never shows a false underrun.
+// The current month's projected month-end for one row: a leaf reads the shared projection
+// (currentMonthProjection below, the rules in app/utils/monthProjection.ts), a parent sums its
+// children. Only ever shown for the current month. Never work a projection out here.
 function computedAccountProjected(acc: BudgetAccount): number {
   const children = directChildren(acc.accountId)
   if (children.length > 0) return children.reduce((sum, c) => sum + computedAccountProjected(c), 0)
-  const actual = computedAccountActual(acc)
-  if (acc.category === 'revenue') {
-    // Same rules as the Revenue tab (app/utils/revenueProjection.ts): core dine-in = actual + its share
-    // of the night-by-night remaining total (current month only); event/catering/retail = own budget
-    // floored at actual.
-    const useNightly = selectedMonthIsCurrent.value && editMonth.value === asOfMonth
-    return projectRevenueLeaf({
-      accountNumber: acc.accountNumber,
-      actual,
-      budget: computedAccountAmount(acc),
-      share: useNightly ? selectedMonthRevenueShares.value.get(acc.accountId) : undefined,
-      nightly: useNightly ? revenueNightly.value : null,
-      straightLine: a => projectFromActual(a, acc.category)
-    })
-  }
-  if (projectionRule(acc) === 'lump') return budgetFloor(actual, computedAccountAmount(acc))
-  if (acc.accountNumber === TOAST_FEES_ACCOUNT_NUMBER && selectedMonthIsCurrent.value && editMonth.value === asOfMonth) {
-    const toast = projectToastFees(actual, currentMonthToastFees.value, revenueNightly.value)
-    if (toast !== null) return toast
-  }
-  return projectFromActual(actual, acc.category)
+  return currentMonthProjection.value.byAccount.get(acc.accountId) ?? computedAccountAmount(acc)
 }
-const selectedMonthRevenueShares = computed(() => {
-  const leaves = (editMonthData.value?.accounts || []).filter(a => a.category === 'revenue' && isLeafAccount(a))
-  return coreRevenueShares(leaves, id => selectedMonthAccountActuals.value[id] || 0, id => {
-    const a = leaves.find(l => l.accountId === id)
-    return a ? computedAccountAmount(a) : 0
-  })
-})
 function categoryProjectedTotal(cat: Category): number {
   const roots = (editMonthData.value?.accounts || []).filter(a => a.category === cat && a.parentAccountId === null)
   return roots.reduce((sum, a) => sum + computedAccountProjected(a), 0)
 }
 
-// Payroll-cycle fraction of the current month elapsed, for labor only:
-// (Friday payroll runs already posted) / (total Fridays in the month). On
-// cash basis every Friday payment that lands in the calendar month is a
-// cost of that month, so total Fridays is the right denominator. "Posted"
-// is derived from real data, not assumed — it's the count of Fridays on or
-// before the latest actual labor posting in daily_line_items
-// (selectedMonthLaborLatestDate), which tolerates a run that posts a day
-// early or late rather than requiring an exact Friday match. null (→ fall
-// back to straight-line) when the month has no labor synced yet, or when
-// not even the first Friday's run has landed (nothing to extrapolate from).
+// Friday paychecks posted out of the month's Fridays, for the note under the current month's
+// Labor lines. The projection itself counts them in app/utils/monthProjection.ts.
 const laborPayrollBasis = computed<{ posted: number, total: number } | null>(() => {
   if (viewingAnnualTotal.value || !isMonthCurrent(YEAR, editMonth.value)) return null
   const latest = selectedMonthLaborLatestDate.value
@@ -505,9 +429,6 @@ const laborPayrollBasis = computed<{ posted: number, total: number } | null>(() 
   if (posted < 1) return null
   return { posted, total }
 })
-const laborPayrollFraction = computed<number | null>(() =>
-  laborPayrollBasis.value ? laborPayrollBasis.value.posted / laborPayrollBasis.value.total : null
-)
 
 // Shared budget-vs-actual comparison used by both the per-line-item table
 // and the summary card below, for any category (leaf account rows reuse
@@ -563,24 +484,16 @@ function varianceDeltaLabel(v?: Variance): string {
   return `(${sign}$${Math.abs(Math.round(v.delta)).toLocaleString()})`
 }
 
-// Tue-Sun operating-day fraction of the current month elapsed so far. A
-// plain calendar-day fraction (e.g. "16 of 31 days") overstates how far
-// through the month a restaurant's business actually is, since Urban
-// Hearth is closed Mondays (confirmed by the user, not assumed) — every
-// closed day counts toward elapsed calendar time but contributes zero
-// expected revenue or spend. Counts operating days only, for both the
-// numerator (today inclusive) and the denominator (the whole month).
-// Approximates "hours" as equal-weighted operating days rather than actual
-// per-day hours, since this app has no real operating-hours data to weight
-// by — worth revisiting if that ever becomes available.
-function operatingFractionForMonth(month: number, latestSynced: string | null, weights: Record<number, number> | null): number {
-  return operatingFractionFor(YEAR, month, latestSynced, weights)
-}
-const monthExpectedFraction = computed(() => operatingFractionForMonth(editMonth.value, selectedMonthLatestSynced.value, selectedMonthWeekdayWeights.value))
-
 // The current month's projection regardless of which tab is open (the Total tab's Projected
-// column). One shared implementation with Budget Check: app/utils/monthProjection.ts.
-const currentMonthProjection = computed(() => projectCurrentMonth(monthlyData.value[asOfMonth - 1]?.accounts ?? [], {
+// column, and the month tab's rows). One shared implementation with Budget Check:
+// app/utils/monthProjection.ts. While the current month's tab is open, the budget it reads is the
+// unsaved draft, so a lump line's projection follows what's typed.
+const currentMonthProjectionAccounts = computed(() => {
+  const accounts = monthlyData.value[asOfMonth - 1]?.accounts ?? []
+  if (!selectedMonthIsCurrent.value) return accounts
+  return accounts.map(a => ({ ...a, amount: computedAccountAmount(a) }))
+})
+const currentMonthProjection = computed(() => projectCurrentMonth(currentMonthProjectionAccounts.value, {
   year: YEAR,
   month: asOfMonth,
   actualOf: id => currentMonthActuals.value[id] || 0,
@@ -1300,7 +1213,7 @@ function exportForQuickBooks() {
             <span>— darker red = bigger overrun; unshaded = within a normal range</span>
           </div>
           <div v-if="!viewingAnnualTotal && selectedMonthIsCurrent && selectedMonthHasActuals" class="tint-legend">
-            Projected: food & drink cost and processing fees run at a steady rate, payroll follows the Friday runs, and every other expense (rent, utilities, insurance, ICHRA…) is projected at its budget unless actuals have already exceeded it.
+            Projected: food & drink cost and processing fees run at a steady rate, salaries add the paychecks still to come, other payroll follows the Friday runs, and every other expense (rent, utilities, insurance, ICHRA…) is projected at its budget unless actuals have already exceeded it.
           </div>
           <div class="edit-table-scroll">
           <table class="pl-table edit-table">
@@ -1403,7 +1316,7 @@ function exportForQuickBooks() {
               <tr v-if="showProjectedColumn">
                 <td :colspan="3">
                   <div class="section-note">
-                    Budgeted Total = actuals for closed months plus budget for {{ MONTH_NAMES[asOfMonth - 1] }}–Dec. Projected swaps {{ MONTH_NAMES[asOfMonth - 1] }}'s budget for a projection from its actual-to-date (steady costs at the current pace, labor by Friday payrolls, bills like rent and utilities at the larger of what has posted and budget); closed months stay actuals and later months stay budget. Shown after the 15th.
+                    Budgeted Total = actuals for closed months plus budget for {{ MONTH_NAMES[asOfMonth - 1] }}–Dec. Projected swaps {{ MONTH_NAMES[asOfMonth - 1] }}'s budget for a projection from its actual-to-date (steady costs at the current pace, salaries plus the paychecks still to come, other labor by Friday payrolls, bills like rent and utilities at the larger of what has posted and budget); closed months stay actuals and later months stay budget. Shown after the 15th.
                   </div>
                 </td>
               </tr>
@@ -1522,7 +1435,7 @@ function exportForQuickBooks() {
                 <tr v-if="cat === 'labor' && laborPayrollBasis" class="cogs-avg-row">
                   <td :colspan="selectedMonthIsCurrent ? 4 : 2">
                     <div class="section-note">
-                      Labor is paid as a lump each Friday, not spread evenly across the month — so this projection prorates by payroll cycles, not elapsed days.
+                      Salaries add the paychecks still to come; other labor scales by Friday payrolls.
                       <strong>{{ laborPayrollBasis.posted }} of {{ laborPayrollBasis.total }}</strong> Friday payroll runs have posted so far this month.
                     </div>
                   </td>
