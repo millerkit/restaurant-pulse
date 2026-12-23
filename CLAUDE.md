@@ -196,7 +196,8 @@ month's plan **freezes on the 1st**; anything typed by hand is **pinned** (↺ u
 the nightly sync, after any input save, and lazily on page load (`refreshForecasts`,
 `refreshForecastsAfterChange`, `ensureForecastsFresh` in `server/utils/capacity-forecast.ts`).
 - **Capacity drivers** (Planning › Capacity): per-area **spend per guest** = the area's real Toast blend
-  over the two most recently closed, fully synced months (≥ 30 covers), updated at month close.
+  over the two most recently closed, fully synced months (≥ 30 covers), only nights the area was open (no
+  Sunday or closed-Tuesday drinks-only guests at Chef's Counter; 2026-12-23), updated at month close.
   **Expected covers per night** for every month that hasn't started = Cambridge St's de-seasonalized demand
   level (`coversPerNightLevel`, covers per regular night since the move, **full months only** (≥ 15 regular nights;
 the June 2026 opening nights are out, 2026-11-19)) × that month's covers index, split
@@ -210,8 +211,8 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   (1 = automatic), `capacity_area_seasonality.pinned`.
   **Goals aligned to actuals (2026-12-23, Kit)**: pinned per night: Bar 16 and Salon 4 in Jan–Apr, Nov, Dec (June 19 / 6);
   Dining Room no higher than 53 (Jan, Feb, Apr, May, Jun, Dec pinned at 53); Chef's Counter 9 before closure uplift in
-  Jan, Feb, Jun. Chef's Counter spend per guest pinned at $190/$65 (the automatic blend is pulled down by drinks-only
-  guests at counter seats on nights without the prix fixe); other areas' spend stays automatic. Re-check after
+  Jan, Feb, Jun. Chef's Counter spend per guest pinned at $190/$65 because the automatic figure then counted
+  drinks-only guests (fixed in code the same day; "Use automatic" is safe once deployed); other areas automatic. Re-check after
   February 2027 actuals. January's earlier pin (2026-12-19, Tasting Collective lift in the covers index) is superseded.
 - **Capacity grid rows are each month's next occurrence** (this month and later = this year, earlier = next year), so
   its Projected Revenue equals the Sales Plan's food + beverage budget for that month (fixed 2026-11-17; see history).

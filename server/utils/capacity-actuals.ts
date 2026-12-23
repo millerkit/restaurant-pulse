@@ -2,7 +2,7 @@
 // capacity forecast (server/utils/capacity-forecast.ts) for each area's spend
 // per guest.
 import type Database from 'better-sqlite3'
-import { REGULAR_NIGHT_SQL } from './regular-nights'
+import { areaOpenChecker, REGULAR_NIGHT_SQL, type RegularNightArea } from './regular-nights'
 
 type Db = Database.Database
 
@@ -29,29 +29,32 @@ export type AreaBlend = {
 // known simplification since QBO has no per-area revenue signal.
 // Regular nights only (2026-12-11): buyouts, events, off-site nights and holidays are left out, so a
 // buyout's tab can't lift an area's spend per guest (regular-nights.ts).
+// Only nights the area was open (2026-12-23), as on Covers & Spend: guests seated at Chef's Counter on a
+// Sunday or its closed weekday have drinks but no prix fixe, which pulled its spend per guest down.
 export function blendForRange(db: Db, start: string, end: string): AreaBlend {
-  const areas = db.prepare('SELECT id FROM capacity_areas ORDER BY id').all() as { id: number }[]
-  const rows = db.prepare(`
-    SELECT area_id AS areaId, SUM(covers) AS covers, SUM(revenue) AS revenue,
-      SUM(food_revenue) AS foodRevenue, SUM(beverage_revenue) AS beverageRevenue
+  const areas = db.prepare('SELECT id, name, capacity_nov_apr, capacity_may_oct, closed_dows, closed_from FROM capacity_areas ORDER BY id')
+    .all() as RegularNightArea[]
+  const areaOpen = areaOpenChecker(db, start, end)
+  const nights = db.prepare(`
+    SELECT date, area_id AS areaId, covers, revenue, food_revenue AS foodRevenue, beverage_revenue AS beverageRevenue
     FROM daily_toast_area_metrics
     WHERE date BETWEEN ? AND ? AND ${REGULAR_NIGHT_SQL}
-    GROUP BY area_id
-  `).all(start, end) as { areaId: number; covers: number; revenue: number; foodRevenue: number | null; beverageRevenue: number | null }[]
-  const byArea = new Map(rows.map(r => [r.areaId, r]))
+  `).all(start, end) as { date: string; areaId: number; covers: number; revenue: number; foodRevenue: number | null; beverageRevenue: number | null }[]
 
   const perArea = areas.map((a) => {
-    const r = byArea.get(a.id)
-    const covers = r?.covers ?? 0
-    const revenue = r?.revenue ?? 0
-    const hasRealSplit = r?.foodRevenue != null && r?.beverageRevenue != null
+    const open = nights.filter(n => n.areaId === a.id && areaOpen(a, n.date))
+    const covers = open.reduce((t, n) => t + n.covers, 0)
+    const revenue = open.reduce((t, n) => t + n.revenue, 0)
+    // Food/beverage are only stored for Chef's Counter; null (not 0) when an area has none.
+    const split = open.filter(n => n.foodRevenue != null && n.beverageRevenue != null)
+    const hasRealSplit = split.length > 0
     return {
       areaId: a.id,
       covers,
       revenue,
       perCover: covers > 0 ? revenue / covers : null,
-      perCoverFood: hasRealSplit && covers > 0 ? (r!.foodRevenue as number) / covers : null,
-      perCoverBeverage: hasRealSplit && covers > 0 ? (r!.beverageRevenue as number) / covers : null
+      perCoverFood: hasRealSplit && covers > 0 ? split.reduce((t, n) => t + n.foodRevenue!, 0) / covers : null,
+      perCoverBeverage: hasRealSplit && covers > 0 ? split.reduce((t, n) => t + n.beverageRevenue!, 0) / covers : null
     }
   })
 

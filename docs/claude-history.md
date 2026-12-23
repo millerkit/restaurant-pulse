@@ -7764,3 +7764,15 @@ All written to production with Kit's approval; the diff script saved a backup fi
   from. Covers & Spend's whole-restaurant December goal (90) is still the 1st-of-month snapshot, while its area goals
   show the new figures. Dated buyouts are budgeted above their price (price - weekly-goal night, added to the Capacity
   model's night), about $6K across January 2027's five.
+
+## 2026-12-23: Automatic spend per guest counts only nights the area was open
+
+- **Why**: Chef's Counter's automatic spend ($237.90, Oct-Nov) included guests who only had drinks at counter seats on
+  Sundays, when there is no prix fixe (and, from December, on closed Tuesdays).
+- **Change**: `blendForRange` (`server/utils/capacity-actuals.ts`) applies `areaOpenChecker`, the Covers & Spend rule:
+  seasonal capacity, never-open weekdays, weekly closure and `area_night_exclusions`.
+- **Checked on a copy of production data**: counter $252.61 for Oct-Nov and $264.80 for Nov 1 to Dec 22; every other
+  area unchanged; typecheck count unchanged (234). Switching the counter to automatic at $252.61 instead of $255 moves
+  the 2027 budget by about -$5K sales, -$3K net.
+- Those drinks-only counter sales are not in the budget either way (the plan never seats the counter on those nights).
+- The stored automatic value updates at the first forecast refresh after deploy (nightly sync, or any Capacity save).
