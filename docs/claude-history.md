@@ -7846,3 +7846,6 @@ Manager since late November). Saved in production with Kit's approval (one `annu
 - Actuals behind it: events + catering $161K in 2025, ~$148K in 2026 with NYE; five full buyouts Sep 30-Dec 10; area guests a night since
   July: Dining Room 48, Bar 16.5, Salon 5.4. Normal dine-in night since September: Tue $6.1K, Wed/Thu $7.7K, Fri/Sat $10.5K, Sun $6.3K, so a
   buyout gains most on Sundays and Tuesdays. The page doesn't subtract events commission (~$17K at this plan).
+- **Raised the same day to events $100,000** (Kit): the 10 dinners plus one September-size catering job (~$34K), so catering is no longer
+  left out. Net income ~$108K, -$67K after principal, about +$18K with the Mass Ave sale; six-loan covenant 1.12x, all 10 loans 0.75x.
+  2026 for comparison: ~$148K of event sales ($75.4K catering and off-site, $72.6K on-site including NYE's expected $22.5K).
