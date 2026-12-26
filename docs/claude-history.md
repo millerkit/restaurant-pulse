@@ -7810,3 +7810,6 @@ shows each night's commission and pay date.
 - 6001 projects in the current month as a lump line (larger of actual and budget), and Budget Check compares it with the whole
   month: it follows events, not paychecks.
 - Verified locally on a temporary 6001 account and nights (local database restored afterwards). Typecheck 234 errors before and after.
+- Production follow-up the same day (Kit): December 2026's 6001 budget set to $1,200 (pinned) by a direct write, since the
+  month's plan had frozen before commission was budgeted and the line is read-only on the Budget page. December's payroll tax
+  lines were left as they were. The temporary backup was deleted afterwards.
