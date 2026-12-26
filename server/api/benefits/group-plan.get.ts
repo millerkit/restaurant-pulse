@@ -1,6 +1,6 @@
 // The group health plan card on Benefits Management (2026-12-12): the plan years, each person's
 // coverage for the plan shown, and what the ICHRA it replaces costs today (owner-only, default deny).
-import { GROUP_DENTAL_ACCOUNT, GROUP_MEDICAL_ACCOUNT, ICHRA_ACCOUNTS, loadGroupPlans } from '../../utils/group-benefits'
+import { GROUP_PREMIUM_ACCOUNT, ICHRA_ACCOUNTS, SHAREHOLDER_PREMIUM_ACCOUNT, loadGroupPlans } from '../../utils/group-benefits'
 import { restaurantToday } from '../../utils/capacity-forecast'
 
 export default defineEventHandler(() => {
@@ -12,7 +12,7 @@ export default defineEventHandler(() => {
   if (!plan) return { plan: null, elections: [], ichraMonthly: 0, thisYear }
 
   const elections = (db.prepare(`
-    SELECT b.employee_guid AS guid, b.medical_tier AS medicalTier, b.dental_tier AS dentalTier, b.from_month AS fromMonth, b.waived AS waived,
+    SELECT b.employee_guid AS guid, b.medical_tier AS medicalTier, b.dental_tier AS dentalTier, b.from_month AS fromMonth, b.waived AS waived, b.company_paid AS companyPaid,
            e.first_name AS firstName, e.last_name AS lastName, e.chosen_name AS chosenName, e.deleted AS deleted
     FROM benefit_elections b LEFT JOIN toast_employees e ON e.guid = b.employee_guid
     WHERE b.year = ?
@@ -20,7 +20,7 @@ export default defineEventHandler(() => {
     guid: r.guid as string,
     name: [(r.chosenName || r.firstName || '').trim(), (r.lastName ?? '').trim()].filter(Boolean).join(' ') || `Unknown (${String(r.guid).slice(0, 8)})`,
     left: r.deleted === 1,
-    medicalTier: r.medicalTier, dentalTier: r.dentalTier, fromMonth: r.fromMonth as number,
+    medicalTier: r.medicalTier, dentalTier: r.dentalTier, fromMonth: r.fromMonth as number, companyPaid: r.companyPaid === 1,
     waived: r.waived === 1 && !r.medicalTier && !r.dentalTier
   }))
 
@@ -32,6 +32,6 @@ export default defineEventHandler(() => {
 
   return {
     plan, elections, ichraMonthly, thisYear,
-    accounts: { medical: GROUP_MEDICAL_ACCOUNT, dental: GROUP_DENTAL_ACCOUNT, ichra: ICHRA_ACCOUNTS }
+    accounts: { premium: GROUP_PREMIUM_ACCOUNT, shareholder: SHAREHOLDER_PREMIUM_ACCOUNT, ichra: ICHRA_ACCOUNTS }
   }
 })

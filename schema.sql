@@ -342,14 +342,14 @@ CREATE TABLE benefit_group_plans (
   dental_family        REAL NOT NULL DEFAULT 0,
   employee_share_pct   REAL NOT NULL DEFAULT 0,
   dependent_share_pct  REAL NOT NULL DEFAULT 0,
-  monthly_fee          REAL NOT NULL DEFAULT 0, -- broker's service fee per month, budgeted with medical
+  monthly_fee          REAL NOT NULL DEFAULT 0, -- broker's service fee per month, budgeted on 6062
   updated_at           TEXT NOT NULL
 );
 
 -- Each person's group plan coverage for a plan year (a null tier = not taking that coverage), keyed
 -- by Toast employee guid, set on Benefits Management. from_month = first month covered in the plan's
--- own year. The company's share of everyone's premiums is the budget's 6062 (medical) and 6061
--- (dental), and 6068/6066 (ICHRA) are $0 in any year a plan covers (server/utils/group-benefits.ts,
+-- own year. The company's share of everyone's premiums is the budget's 6062 (health and dental;
+-- 6061 is retired), company_paid people's whole premium is 6067, and 6068/6066 (ICHRA) are $0 in any year a plan covers (server/utils/group-benefits.ts,
 -- applied in loadLaborAccounts).
 CREATE TABLE benefit_elections (
   year           INTEGER NOT NULL,
@@ -359,6 +359,7 @@ CREATE TABLE benefit_elections (
   from_month     INTEGER NOT NULL DEFAULT 1 CHECK (from_month BETWEEN 1 AND 12),
   updated_at     TEXT NOT NULL,
   waived         INTEGER NOT NULL DEFAULT 0, -- 1 = declined the plan (no tiers); migration 0036
+  company_paid   INTEGER NOT NULL DEFAULT 0, -- 1 = company pays the whole premium (an owner), budgeted on 6067; migration 0039
   PRIMARY KEY (year, employee_guid)
 );
 

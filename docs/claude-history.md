@@ -7813,3 +7813,22 @@ shows each night's commission and pay date.
 - Production follow-up the same day (Kit): December 2026's 6001 budget set to $1,200 (pinned) by a direct write, since the
   month's plan had frozen before commission was budgeted and the line is read-only on the Budget page. December's payroll tax
   lines were left as they were. The temporary backup was deleted afterwards.
+
+## 2026-12-26 — Health and dental on one account; Erin's premium company-paid on 6067
+
+Kit paid HSA Insurance $7,540.05 for January 2027 (posted whole to 6062 on Dec 24). It ties to the ten elections to the cent. The Budget
+page projected $9,425: 6061/6062 weren't in `LUMP_LABOR_ACCOUNT_NUMBERS`, so the paycheck rule did $7,540.05 ÷ (4/5). Now 6061, 6062
+and 6067 are lumps, and Budget Check's `paceFactorFor` judges them against the whole month.
+- **One line**: medical, dental and the broker fee are budgeted on 6062 (Kit is near QBO's 250-account limit); 6061 is written to $0
+  (`RETIRED_DENTAL_ACCOUNT`) and can be made inactive in QBO only after this is deployed and its budget rows are $0.
+- **Company-paid**: the first deductions (QBO 2121 $469.39 + 2122 $18.62 = $488.01) equal one week (x 12 / 52) of everyone's employee
+  share except Erin's. Kit: the company pays Erin's whole premium. New `benefit_elections.company_paid` (migration 0039; "Paid by" on
+  Benefits Management) sends the full premium to 6067. Monthly: 6062 $3,691.77 + 6067 $1,733.62 = $5,425.39 company cost;
+  employees $2,114.66. Was budgeted at $4,646.27, so +$779.12 a month, +$9,349 a year. W-2 treatment of a shareholder's premium: accountant.
+- **QBO** (Kit): 6062 renamed Employer Group Health & Dental Insurance and 2026's 6061 transactions reclassified to it. The withholding
+  liabilities stay split (2121 health, 2122 dental) because Toast has them as separate deductions. January's bill splits 6062 $3,691.77 /
+  6067 $1,733.62 / 2121 $2,034.00 / 2122 $80.66 = $7,540.05.
+- The $6,351 actual on 6060 in December also held a -$1,480.77 on 6066 (Dec 4) reversing the same amount posted there Nov 27.
+- Still to do in production after the deploy: mark Erin company-paid, set December 2026's pinned budget (frozen month) to 6062
+  $3,691.77, 6067 $1,733.62, 6061 $0, and run `diff-qbo-pl.mjs --since=2026-01-01 --category=labor --fix` (the split bill, and $594.59
+  moved from 6061 to 6062). Then 6061 can be made inactive in QBO.

@@ -19,7 +19,7 @@
 //     come at the salary in force (from a person's first paycheck date): an odd check (a partial
 //     first week, a late or miscoded one) then moves the month by its own amount, not x5. A role
 //     with no salary set in the Staffing Plan keeps the paycheck-fraction rule.
-//   - 'lump' (everything else, ICHRA, other income/expense): the larger of actual and budget, so
+//   - 'lump' (everything else, ICHRA, group plan premiums, other income/expense): the larger of actual and budget, so
 //     a real overrun still shows and an unposted bill is assumed to land at budget.
 import { countPaydays } from '#shared/utils/labor-model'
 import type { BudgetAccount, Category } from '~/composables/useBudgetData'
@@ -37,10 +37,11 @@ export function projectToastFees(actual: number, toastFees: ToastFeesContext | n
   if (!toastFees || toastFees.rate == null || !nightlyProjectionUsable(nightly)) return null
   return actual + toastFees.rate * (toastFees.pendingDineIn + nightly.remainingTotal)
 }
-// ICHRA (monthly charges) plus one-time or event-driven payments that don't repeat each
+// ICHRA and the group plan's premiums (6061, 6062, 6067: one bill a month, which the paycheck rule blew
+// up from $7,540 to $9,425 in December 2026) plus one-time or event-driven payments that don't repeat each
 // payroll (commission, catering profit share, bonus, PTO, catering waitstaff): scaling these by the
 // payroll fraction overstated them (a $5.3K profit share projected as $6.6K).
-export const LUMP_LABOR_ACCOUNT_NUMBERS = new Set(['6001', '6068', '6066', '6004', '6006', '6063', '6031'])
+export const LUMP_LABOR_ACCOUNT_NUMBERS = new Set(['6001', '6061', '6062', '6067', '6068', '6066', '6004', '6006', '6063', '6031'])
 
 export type ProjectionRule = 'steady' | 'payroll' | 'lump'
 export function projectionRule(acc: Pick<BudgetAccount, 'category' | 'accountNumber'>): ProjectionRule {

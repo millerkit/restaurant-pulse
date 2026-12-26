@@ -285,12 +285,12 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
 - **Group health plan replaces the ICHRA from 2027-01-01** (Kit, 2026-12-12, migration 0034): `benefit_group_plans` (premiums by
   tier, company pays 65% of the employee's own premium and 50% of the rest, plus the broker's $15/mo fee on medical; 2027 = Tufts
   Health Direct Silver 2000 + Delta Dental Premier Family Value, HSA Insurance proposal #7067283, seeded) and `benefit_elections` (each person's medical/dental tier and first month, keyed by Toast guid),
-  edited on Team › Benefits Management. `loadLaborAccounts(db, year)` prices 6062 (medical) and 6061 (dental) from them and sets the
+  edited on Team › Benefits Management. `loadLaborAccounts(db, year)` prices 6062 (health and dental in one line since 2026-12-26; 6061 is retired at $0) and 6067 (Shareholder Health & Dental: the whole premium of anyone marked company-paid, `benefit_elections.company_paid`, migration 0039; Erin, Kit 2026-12-26) from them and sets the
   ICHRA lines 6068/6066 to $0 in any year a plan covers (`server/utils/group-benefits.ts`, math in `shared/utils/group-benefits.ts`;
   a flat account's `monthlyAmounts` wins over `flatAmount`); the Staffing Plan shows those lines read-only. **Premiums are paid a
   month ahead**: budget month m carries coverage month m + 1 (December 2026 pays January 2027; that month was already frozen).
   On the Budget page those lines link to Benefits Management (`benefitsManaged` in `/api/budget/targets`). Owners are eligible
-  (Erin is a `salaried` override so she lists). Employee shares come out of pay and aren't budgeted. See history 2026-12-12.
+  (Erin is a `salaried` override so she lists). Employee shares come out of pay and aren't budgeted: in QBO the bill splits between 6062, 6067 and the withholdings liabilities (2121 health, 2122 dental; kept separate to match Toast's deductions), which go negative while the company fronts them. Premiums project as one monthly bill, never by paycheck. See history 2026-12-12.
   **The page tracks 2027 only (Kit, 2026-12-13)**: one table of everyone eligible (plus the waiting period) with tiles for eligible,
   enrolled, waived and not decided; enrolled = a tier saved, waived = `benefit_elections.waived` (migration 0036). The ICHRA-era
   TBD/Enrolled/Declined marks (`benefits_enrollment_status`, its POST route) are no longer used; the table is left in place.

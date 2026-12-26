@@ -3,7 +3,7 @@
 import { DENTAL_TIERS, MEDICAL_TIERS, type DentalTier, type MedicalTier } from '#shared/utils/group-benefits'
 import { refreshForecastsAfterChange } from '../../utils/capacity-forecast'
 
-type Body = { year: number, guid: string, medicalTier: MedicalTier | null, dentalTier: DentalTier | null, fromMonth?: number, waived?: boolean }
+type Body = { year: number, guid: string, medicalTier: MedicalTier | null, dentalTier: DentalTier | null, fromMonth?: number, waived?: boolean, companyPaid?: boolean }
 
 export default defineEventHandler(async (event) => {
   const b = await readBody<Body>(event)
@@ -28,12 +28,13 @@ export default defineEventHandler(async (event) => {
     db.prepare('DELETE FROM benefit_elections WHERE year = ? AND employee_guid = ?').run(b.year, b.guid)
   } else {
     db.prepare(`
-      INSERT INTO benefit_elections (year, employee_guid, medical_tier, dental_tier, from_month, waived, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO benefit_elections (year, employee_guid, medical_tier, dental_tier, from_month, waived, company_paid, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (year, employee_guid) DO UPDATE SET
         medical_tier = excluded.medical_tier, dental_tier = excluded.dental_tier,
-        from_month = excluded.from_month, waived = excluded.waived, updated_at = excluded.updated_at
-    `).run(b.year, b.guid, b.medicalTier ?? null, b.dentalTier ?? null, fromMonth, waived ? 1 : 0, new Date().toISOString())
+        from_month = excluded.from_month, waived = excluded.waived,
+        company_paid = excluded.company_paid, updated_at = excluded.updated_at
+    `).run(b.year, b.guid, b.medicalTier ?? null, b.dentalTier ?? null, fromMonth, waived ? 1 : 0, hasTier && b.companyPaid === true ? 1 : 0, new Date().toISOString())
   }
   refreshForecastsAfterChange(db, useRuntimeConfig().qbo?.syncTimeZone)
   return { ok: true }

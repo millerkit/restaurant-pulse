@@ -10,8 +10,11 @@ import { planMonthlyTotals, type BenefitElection, type DentalTier, type GroupPla
 type Db = Database.Database
 
 // QBO account numbers (match by number, never raw ids: they differ between environments).
-export const GROUP_MEDICAL_ACCOUNT = '6062' // Employer Group Health Insurance Expense
-export const GROUP_DENTAL_ACCOUNT = '6061' // Employer Group Dental Insurance Expense
+// Medical and dental share one line since 2026-12-26 (one bill, one cost share; saves a QBO account).
+export const GROUP_PREMIUM_ACCOUNT = '6062' // Employer Group Health & Dental Insurance
+export const SHAREHOLDER_PREMIUM_ACCOUNT = '6067' // Shareholder Health & Dental: owners' whole premium
+// The old dental line, always $0 now. Keep it here so its budget rows are written to $0.
+export const RETIRED_DENTAL_ACCOUNT = '6061'
 // The ICHRA the group plan replaces: $0 in any year a plan covers.
 export const ICHRA_ACCOUNTS = ['6068', '6066'] // ICHRA software / administration fees, Employer ICHRA Expense
 
@@ -46,14 +49,16 @@ export function groupPlanFor(db: Db, year: number): GroupPlan | null {
 
 export function loadElections(db: Db, planYear: number): BenefitElection[] {
   if (!hasTables(db)) return []
-  return (db.prepare(`
-    SELECT employee_guid AS employeeGuid, medical_tier AS medicalTier, dental_tier AS dentalTier, from_month AS fromMonth
+  const rows = db.prepare(`
+    SELECT employee_guid AS employeeGuid, medical_tier AS medicalTier, dental_tier AS dentalTier, from_month AS fromMonth,
+           company_paid AS companyPaid
     FROM benefit_elections WHERE year = ? AND (medical_tier IS NOT NULL OR dental_tier IS NOT NULL)
-  `).all(planYear) as { employeeGuid: string, medicalTier: MedicalTier | null, dentalTier: DentalTier | null, fromMonth: number }[])
+  `).all(planYear) as { employeeGuid: string, medicalTier: MedicalTier | null, dentalTier: DentalTier | null, fromMonth: number, companyPaid: number }[]
+  return rows.map(r => ({ ...r, companyPaid: !!r.companyPaid }))
 }
 
 // Company cost of a year's coverage by month, or null when no plan covers that year.
-function coverageFor(db: Db, year: number): { medical: number[], dental: number[] } | null {
+function coverageFor(db: Db, year: number): { staff: number[], shareholder: number[] } | null {
   const plan = groupPlanFor(db, year)
   return plan ? planMonthlyTotals(plan, loadElections(db, plan.year), year) : null
 }
@@ -66,11 +71,12 @@ export function groupBenefitAmounts(db: Db, year: number): Map<string, (number |
   const thisYear = coverageFor(db, year)
   const nextYear = coverageFor(db, year + 1)
   if (!thisYear && !nextYear) return null
-  const shift = (key: 'medical' | 'dental') => Array.from({ length: 12 }, (_, i) =>
+  const shift = (key: 'staff' | 'shareholder') => Array.from({ length: 12 }, (_, i) =>
     i < 11 ? (thisYear ? thisYear[key][i + 1]! : null) : (nextYear ? nextYear[key][0]! : null))
   const out = new Map<string, (number | null)[]>([
-    [GROUP_MEDICAL_ACCOUNT, shift('medical')],
-    [GROUP_DENTAL_ACCOUNT, shift('dental')]
+    [GROUP_PREMIUM_ACCOUNT, shift('staff')],
+    [SHAREHOLDER_PREMIUM_ACCOUNT, shift('shareholder')],
+    [RETIRED_DENTAL_ACCOUNT, shift('staff').map(v => (v == null ? null : 0))]
   ])
   if (thisYear) for (const n of ICHRA_ACCOUNTS) out.set(n, Array(12).fill(0))
   return out

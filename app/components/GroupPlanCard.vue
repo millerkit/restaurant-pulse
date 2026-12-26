@@ -2,15 +2,15 @@
 // The group health plan on Benefits Management (2026-12-12): who is eligible for the plan year, each
 // person's medical and dental coverage (or that they waived it), and what the company pays. Since
 // 2026-12-13 this is the page's only enrollment record (the ICHRA-era TBD/Enrolled/Declined marks are gone). Saving re-prices the budget's benefit
-// lines (6062 medical, 6061 dental; the ICHRA lines 6068/6066 go to $0), see
+// lines (6062 health and dental, 6067 an owner's company-paid premium; the ICHRA lines 6068/6066 go to $0), see
 // server/utils/group-benefits.ts. Rates and the company's share are edited at the bottom.
 import { DENTAL_TIERS, MEDICAL_TIERS, TIER_LABELS, electionMonthly, planMonthlyTotals, type DentalTier, type GroupPlan, type MedicalTier } from '#shared/utils/group-benefits'
 
 type Person = { guid: string, name: string, basis: string, eligibleOn?: string | null }
 const props = defineProps<{ eligible: Person[], upcoming: Person[] }>()
 
-type Election = { guid: string, name: string, left: boolean, medicalTier: MedicalTier | null, dentalTier: DentalTier | null, fromMonth: number, waived: boolean }
-type PlanData = { plan: GroupPlan | null, elections: Election[], ichraMonthly: number, thisYear: number, accounts?: { medical: string, dental: string, ichra: string[] } }
+type Election = { guid: string, name: string, left: boolean, medicalTier: MedicalTier | null, dentalTier: DentalTier | null, fromMonth: number, waived: boolean, companyPaid: boolean }
+type PlanData = { plan: GroupPlan | null, elections: Election[], ichraMonthly: number, thisYear: number, accounts?: { premium: string, shareholder: string, ichra: string[] } }
 
 const { data, refresh } = await useFetch<PlanData>('/api/benefits/group-plan', { lazy: true })
 
@@ -71,7 +71,7 @@ const totals = computed(() => {
   const plan = data.value?.plan
   if (!plan) return null
   const t = planMonthlyTotals(plan, data.value!.elections, plan.year) // waived rows have no tiers, so cost nothing
-  const year = t.medical.reduce((s, v) => s + v, 0) + t.dental.reduce((s, v) => s + v, 0)
+  const year = t.staff.reduce((s, v) => s + v, 0) + t.shareholder.reduce((s, v) => s + v, 0)
   const people = data.value!.elections.filter(e => isEnrolled(e)).length
   const fee = people ? plan.monthlyFee : 0
   const medical = data.value!.elections.reduce((s, e) => s + electionMonthly(plan, e).medical, 0) + fee
@@ -81,14 +81,14 @@ const totals = computed(() => {
 
 const saving = ref(false)
 const error = ref('')
-async function saveElection(guid: string, patch: Partial<Pick<Election, 'medicalTier' | 'dentalTier' | 'fromMonth' | 'waived'>>) {
+async function saveElection(guid: string, patch: Partial<Pick<Election, 'medicalTier' | 'dentalTier' | 'fromMonth' | 'waived' | 'companyPaid'>>) {
   const plan = data.value?.plan
   if (!plan) return
   const cur = byGuid.value.get(guid)
   const body = {
     year: plan.year, guid,
     medicalTier: cur?.medicalTier ?? null, dentalTier: cur?.dentalTier ?? null, fromMonth: cur?.fromMonth ?? 1,
-    waived: cur?.waived ?? false,
+    waived: cur?.waived ?? false, companyPaid: cur?.companyPaid ?? false,
     ...patch
   }
   saving.value = true
@@ -129,7 +129,7 @@ async function saveRates() {
   <section v-if="data?.plan && totals">
     <div class="section-head">
       <div class="section-label">{{ data.plan.year }} Health Benefits · Eligibility and Enrollment</div>
-      <div class="section-note">{{ data.plan.medicalName }} and {{ data.plan.dentalName }} · company share feeds the budget's {{ data.accounts?.medical }} and {{ data.accounts?.dental }}</div>
+      <div class="section-note">{{ data.plan.medicalName }} and {{ data.plan.dentalName }} · company share feeds the budget's {{ data.accounts?.premium }}, owners' premiums {{ data.accounts?.shareholder }}</div>
     </div>
 
     <div v-if="error" class="drill-card" role="alert">
@@ -175,6 +175,7 @@ async function saveRates() {
             <th scope="col" class="text-cell">Medical</th>
             <th scope="col" class="text-cell">Dental</th>
             <th scope="col" class="text-cell">Starts</th>
+            <th scope="col" class="text-cell">Paid by</th>
             <th scope="col">Company pays /mo</th>
           </tr>
         </thead>
@@ -209,6 +210,13 @@ async function saveRates() {
               </select>
               <span v-else class="muted">—</span>
             </td>
+            <td class="text-cell">
+              <select v-if="isEnrolled(r.election)" class="tier-select" :disabled="saving" :aria-label="`Who pays the premium for ${r.name}`" @change="saveElection(r.guid, { companyPaid: ($event.target as HTMLSelectElement).value === 'company' })">
+                <option value="shared" :selected="!r.election?.companyPaid">Shared</option>
+                <option value="company" :selected="r.election?.companyPaid">Company, all (owner)</option>
+              </select>
+              <span v-else class="muted">—</span>
+            </td>
             <td class="amount">
               <template v-if="isEnrolled(r.election)">
                 {{ fmtCents(costOf(r.election).medical + costOf(r.election).dental) }}
@@ -224,10 +232,12 @@ async function saveRates() {
             <td class="text-cell" />
             <td class="text-cell" />
             <td class="text-cell" />
+            <td class="text-cell" />
             <td class="fee-row">{{ fmtCents(totals.fee) }}</td>
           </tr>
           <tr>
             <th scope="row">Total</th>
+            <td class="text-cell" />
             <td class="text-cell" />
             <td class="text-cell" />
             <td class="text-cell" />
