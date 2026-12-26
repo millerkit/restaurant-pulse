@@ -7849,3 +7849,7 @@ Manager since late November). Saved in production with Kit's approval (one `annu
 - **Raised the same day to events $100,000** (Kit): the 10 dinners plus one September-size catering job (~$34K), so catering is no longer
   left out. Net income ~$108K, -$67K after principal, about +$18K with the Mass Ave sale; six-loan covenant 1.12x, all 10 loans 0.75x.
   2026 for comparison: ~$148K of event sales ($75.4K catering and off-site, $72.6K on-site including NYE's expected $22.5K).
+- **Chef's Counter +0.5 a night added the same day** (Kit wants to average +1; the bar stays at +1 with +2 as the working target). The budget
+  already assumes ~10.4 of 12 on Wed-Sat, which only November (10.3) and December (10.6) have reached; Wednesdays have the most room (9).
+  The bar averaged 14 in December vs. 18.5 in November: raise it to +2 if January-March averages 18 or more. Net income ~$125K, -$51K after
+  principal, about +$34K with the Mass Ave sale; six-loan covenant 1.21x (~$7K of profit short of 1.25x), all 10 loans 0.81x.
