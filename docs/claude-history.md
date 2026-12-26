@@ -7829,6 +7829,6 @@ and 6067 are lumps, and Budget Check's `paceFactorFor` judges them against the w
   liabilities stay split (2121 health, 2122 dental) because Toast has them as separate deductions. January's bill splits 6062 $3,691.77 /
   6067 $1,733.62 / 2121 $2,034.00 / 2122 $80.66 = $7,540.05.
 - The $6,351 actual on 6060 in December also held a -$1,480.77 on 6066 (Dec 4) reversing the same amount posted there Nov 27.
-- Still to do in production after the deploy: mark Erin company-paid, set December 2026's pinned budget (frozen month) to 6062
-  $3,691.77, 6067 $1,733.62, 6061 $0, and run `diff-qbo-pl.mjs --since=2026-01-01 --category=labor --fix` (the split bill, and $594.59
-  moved from 6061 to 6062). Then 6061 can be made inactive in QBO.
+- Done in production 2026-12-26: deployed; 2026 labor refreshed from QBO (`diff-qbo-pl.mjs --fix`: the split bill, and $594.59 moved from
+  6061 to 6062); December 2026's pinned budget set to 6062 $3,691.77, 6067 $1,733.62, 6061 $0. Erin is marked company-paid
+  and 2027 budgets the same split every month. 6061 can now be made inactive in QBO.
