@@ -7832,3 +7832,17 @@ and 6067 are lumps, and Budget Check's `paceFactorFor` judges them against the w
 - Done in production 2026-12-26: deployed; 2026 labor refreshed from QBO (`diff-qbo-pl.mjs --fix`: the split bill, and $594.59 moved from
   6061 to 6062); December 2026's pinned budget set to 6062 $3,691.77, 6067 $1,733.62, 6061 $0. Erin is marked company-paid
   and 2027 budgets the same split every month. 6061 can now be made inactive in QBO.
+
+## 2026-12-26 — 2027 annual sales plan reset to goals the actuals support
+
+Kit asked for realistic goals on Sales Strategy's Annual plan, with some stretch in buyouts and special events (full-time Events
+Manager since late November). Saved in production with Kit's approval (one `annual_sales_plan` row; no code change).
+- **Saved**: events $65,000 at 55%, 24 buyouts at $11,000, retail $1,500/month at 45%, +2 Dining Room / +1 Bar / +1 Salon, dine-in 62%.
+  About $241K added sales, $142K profit: net income ~$89K, -$87K after principal, about -$2K with the $85K Mass Ave sale.
+  Six-loan covenant reading 1.01x (1.25x needs ~$131K net income); all 10 loans 0.67x.
+- **Replaced** (Dec 12): events $200,000, 18 buyouts at $11,000, retail $3,000/month, +4 / +3 / +2 / 0 / +1 Outdoor.
+- **Catering is left out on purpose** (Kit may book 1-2 jobs; upside only, ~$19K profit each at September 2026's average size).
+- The $65,000 is 10 ticketed dinners at ~$13,600, **net of the normal night each replaces**: the page counts all event sales as added.
+- Actuals behind it: events + catering $161K in 2025, ~$148K in 2026 with NYE; five full buyouts Sep 30-Dec 10; area guests a night since
+  July: Dining Room 48, Bar 16.5, Salon 5.4. Normal dine-in night since September: Tue $6.1K, Wed/Thu $7.7K, Fri/Sat $10.5K, Sun $6.3K, so a
+  buyout gains most on Sundays and Tuesdays. The page doesn't subtract events commission (~$17K at this plan).
