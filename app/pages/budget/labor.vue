@@ -134,7 +134,7 @@ const trailingWindowLabel6 = computed(() => {
 const otherLaborAvg6 = computed(() => accounts.value.filter(a => a.groupKey === 'other' && a.payType === 'flat')
   .reduce((s, a) => s + (trailingActuals6.value[a.accountId]?.avgMonthlyDollars ?? 0), 0))
 const otherLaborBudgeted = computed(() => accounts.value.filter(a => a.groupKey === 'other' && a.payType === 'flat')
-  .reduce((s, a) => s + (a.flatAmount ?? 0), 0))
+  .reduce((s, a) => s + (a.managedBy === 'commission' ? commissionYear(a) / 12 : a.flatAmount ?? 0), 0))
 const hiddenInOther = computed(() => accounts.value.filter(a => a.groupKey === 'other' && a.isHidden).length)
 
 async function loadAll() {
@@ -193,12 +193,16 @@ function accountsIn(group: GroupKey) {
 // accountsIn()/accounts.value directly and never this — hiding an account is purely a
 // declutter, per schema.sql's is_hidden comment, not an exclusion from what's modeled.
 function visibleAccountsIn(group: GroupKey) {
-  return accountsIn(group).filter(a => showHidden.value || !a.isHidden || (a.managedBy === 'group_plan' && planMonthly(a) > 0))
+  return accountsIn(group).filter(a => showHidden.value || !a.isHidden || (a.managedBy === 'group_plan' && planMonthly(a) > 0) || a.managedBy === 'commission')
 }
 // A benefit line priced by the group health plan this year (Benefits Management): read-only here.
 // Shown at December's amount, when everyone's coverage has started.
 function planMonthly(a: LaborAccount): number {
   return a.monthlyAmounts?.[11] ?? 0
+}
+// Commission comes from the Sales Plan's dated events, so it's shown as the year's total.
+function commissionYear(a: LaborAccount): number {
+  return (a.monthlyAmounts ?? []).reduce<number>((s, v) => s + (v ?? 0), 0)
 }
 function hourlyAccountsIn(group: GroupKey) {
   return visibleAccountsIn(group).filter(a => a.payType === 'hourly')
@@ -1041,10 +1045,14 @@ async function save() {
           <div v-else-if="group === 'other' || group === 'benefits'" class="simple-grid">
             <div v-for="acc in visibleAccountsIn(group)" :key="acc.accountId" class="simple-row-wrap" :class="{ 'is-hidden-row': acc.isHidden }">
               <div class="simple-row">
-                <span class="label">{{ acc.name }}<span v-if="acc.isHidden && acc.managedBy !== 'group_plan'" class="hidden-tag">hidden</span></span>
+                <span class="label">{{ acc.name }}<span v-if="acc.isHidden && !acc.managedBy" class="hidden-tag">hidden</span></span>
                 <template v-if="acc.managedBy === 'group_plan'">
                   <strong class="plan-amount">{{ fmt(planMonthly(acc)) }}</strong>
                   <span class="unit">/mo</span>
+                </template>
+                <template v-else-if="acc.managedBy === 'commission'">
+                  <strong class="plan-amount">{{ fmt(commissionYear(acc)) }}</strong>
+                  <span class="unit">in {{ YEAR }}</span>
                 </template>
                 <template v-else>
                   <NumberStepper v-model="acc.flatAmount" :step="1" :min="0" width="80px" />
@@ -1056,6 +1064,7 @@ async function save() {
                 <template v-if="planMonthly(acc) > 0">From the group plan on <NuxtLink to="/staff-hours">Benefits Management</NuxtLink>, paid a month ahead</template>
                 <template v-else>Replaced by the group plan in {{ YEAR }}</template>
               </div>
+              <div v-if="acc.managedBy === 'commission'" class="simple-hint">From events on the <NuxtLink to="/budget/revenue">Sales Plan</NuxtLink>, paid the following week</div>
               <div v-if="trailingActuals[acc.accountId] !== undefined" class="simple-hint">trailing {{ trailingWindowLabel }} avg: {{ fmt(trailingActuals[acc.accountId].avgMonthlyDollars) }}/mo</div>
               <div v-if="group === 'other' && trailingActuals6[acc.accountId] !== undefined" class="simple-hint">{{ trailingWindowMonths6.length }}-month avg ({{ trailingWindowLabel6 }}): {{ fmt(trailingActuals6[acc.accountId].avgMonthlyDollars) }}/mo</div>
             </div>

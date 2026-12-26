@@ -173,6 +173,8 @@ export default defineEventHandler((event) => {
   function paceFactorFor(category: 'cogs' | 'labor' | 'opex', num: string | null, year: number, month: number): number {
     if (category === 'labor') {
       if (num === '6068') return asOfDay >= 2 ? 1 : 0
+      // Commission depends on which events ran, not on paychecks: judged against the whole month.
+      if (num === '6001') return 1
       return payrollFractionThrough(year, month, asOfDay - 1)
     }
     if (category === 'opex' && (!(num ?? '').startsWith('62') || num === '6210')) return 1

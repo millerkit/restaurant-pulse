@@ -263,6 +263,10 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   year also rewrites all 12 months of next year's labor from the same inputs (overwriting hand-entered
   next-year labor; current-year-only inputs like a reduced salary or SUTA rate carry over as-is). A raise
   effective mid-month isn't modeled.
+- **Events Manager commission** (2026-12-26, `shared/utils/commission.ts`): the 6001 Commission line = dated special nights:
+  on-site event 3% of event revenue (ticket sales; drinks go in dine-in), buyout 5% of the buyout price (the agreed guaranteed
+  minimum), off-site/catering 5% of event revenue; none for notes saying "Tasting Collective", large parties, or nights before
+  2026-11-24. Paid the Friday after the event's Mon-Sun week. Payroll taxes follow; months after the current one, like all labor.
 - **Staffing hours follow Toast** (dynamic budgeting step 4, live since 2026-11-12, migration 0019). Shared station logins (staff override "excluded", e.g. Service Bar) never count toward
   anyone's hours or OT. A job mapped "Salaried / fixed pay" is deliberately not tied to hours.
   A slot linked to a Toast employee (Staffing Plan picker; Settings › Staff & Pay Rules maps Toast jobs →

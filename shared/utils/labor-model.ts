@@ -76,9 +76,10 @@ export type LaborAccount = {
   scalesWithSeasonality: boolean, otHours: number, otBaseGroup: 'boh' | 'foh' | null, flatAmount: number,
   taxKey: 'medicare' | 'social_security' | 'futa' | 'suta_ma' | 'pfml_ma' | null, isHidden: boolean, roleClass: RoleClass | null, slots: LaborSlot[]
   // Set for a flat account priced elsewhere for this budget year (index 0 = January): the group
-  // health plan's benefit lines (server/utils/group-benefits.ts). Wins over flatAmount.
+  // health plan's benefit lines (server/utils/group-benefits.ts) and the Commission line
+  // (shared/utils/commission.ts). Wins over flatAmount.
   monthlyAmounts?: (number | null)[] | null
-  managedBy?: 'group_plan' | null
+  managedBy?: 'group_plan' | 'commission' | null
 }
 // taxableTipsPct: tips reported through payroll as a share of dine-in sales, typed by hand (pinned);
 // null = follow the trailing actuals (server/utils/taxable-tips.ts). See taxableTipsFor below.

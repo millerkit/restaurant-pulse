@@ -7795,3 +7795,18 @@ All written to production with Kit's approval; the diff script saved a backup fi
 - **Checked on a copy of production data**: January sales $199,403 -> $196,049, net -$16,786 -> -$19,146; all five
   nights budget at $8,510. Feb-Apr and Jul payroll taxes move by a few dollars (FUTA/SUTA cap timing). Typecheck
   count unchanged (234).
+
+## 2026-12-26 — Events Manager commission budgeted from Special Nights
+
+Kit shared the commission terms (ticketed dinners 3% of tickets excluding beverage, Tasting Collective none; buyouts 5% of the
+guaranteed minimum, $10K Tue–Thu / $12K Fri–Sun, not on spend above it; offsite catering 5% of food and beverage; large parties
+none; no tax, fees, service charges or tips; paid the pay cycle after the event). Built as `shared/utils/commission.ts`, fed into
+`loadLaborAccounts` as the monthly amounts of the existing 6001 Commission account (so the automatic forecast, Staffing Plan,
+"Build next year's budget" and payroll taxes all pick it up; the line is read-only there). The Sales Plan's Special Nights table
+shows each night's commission and pay date.
+- Check against production: 6001 posted $1,200 on Dec 18 = 5% of the Dec 8 (Tue) and Dec 10 (Thu) buyouts entered at $12,000
+  each. So the base is the price entered on the night, not a $10K Tue–Thu cap. The function gives the same $1,200.
+- Off-site events are treated as offsite catering (5%). An off-site *ticketed* dinner would need its own rule.
+- 6001 projects in the current month as a lump line (larger of actual and budget), and Budget Check compares it with the whole
+  month: it follows events, not paychecks.
+- Verified locally on a temporary 6001 account and nights (local database restored afterwards). Typecheck 234 errors before and after.

@@ -3,6 +3,7 @@
 // upload and, with a ticket price, a SUGGESTED event revenue (covers x price). Display only; nothing
 // in the budget or forecast reads it.
 import { loadSpecialNights } from '../utils/special-nights'
+import { commissionFor, commissionPayDate } from '../../shared/utils/commission'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 
@@ -26,7 +27,9 @@ export default defineEventHandler((event) => {
     tally = () => ({ covers: 0, parties: 0 })
   }
   return {
-    nights: nights.map((n) => {
+    nights: nights.map((night) => {
+      // Events Manager commission on this night and the paycheck it goes out with.
+      const n = { ...night, commission: commissionFor(night), commissionPaidOn: commissionPayDate(night.date) }
       if (n.kind !== 'event' || !asOf) return n
       const { covers, parties } = tally(n.date)
       const price = n.ticketPrice ?? null

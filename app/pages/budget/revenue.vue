@@ -686,7 +686,7 @@ async function saveRevenue() {
 // nights. A backtest of Aug–Oct put the old method at 8.1% average month-end error vs.
 // 4.0–4.9% for this one once special nights are entered (see CLAUDE.md).
 type SpecialNightKind = 'buyout' | 'closed' | 'offsite' | 'event' | 'catering'
-type SpecialNight = { date: string, kind: SpecialNightKind, expectedRevenue: number, eventRevenue: number, note: string | null, bookedOn?: string | null, ticketPrice?: number | null, bookings?: { covers: number, parties: number, asOf: string, suggestedRevenue: number | null } }
+type SpecialNight = { date: string, kind: SpecialNightKind, expectedRevenue: number, eventRevenue: number, note: string | null, bookedOn?: string | null, ticketPrice?: number | null, commission?: number, commissionPaidOn?: string, bookings?: { covers: number, parties: number, asOf: string, suggestedRevenue: number | null } }
 const SPECIAL_KIND_LABEL: Record<SpecialNightKind, string> = {
   buyout: 'Buyout',
   closed: 'Closed',
@@ -947,7 +947,7 @@ function formatNightDate(iso: string) {
           </div>
           <table v-if="specialNights.length" class="special-table">
             <thead>
-              <tr><th scope="col">Night</th><th scope="col">Type</th><th scope="col" class="num">Event revenue</th><th scope="col" class="num">Dine-in revenue</th><th scope="col">Reservations (OpenTable)</th><th scope="col">Booked on</th><th scope="col">Note</th><th scope="col"><span class="visually-hidden">Remove</span></th></tr>
+              <tr><th scope="col">Night</th><th scope="col">Type</th><th scope="col" class="num">Event revenue</th><th scope="col" class="num">Dine-in revenue</th><th scope="col" class="num">Commission</th><th scope="col">Reservations (OpenTable)</th><th scope="col">Booked on</th><th scope="col">Note</th><th scope="col"><span class="visually-hidden">Remove</span></th></tr>
             </thead>
             <tbody>
               <tr v-for="n in specialNights" :key="n.date">
@@ -955,6 +955,13 @@ function formatNightDate(iso: string) {
                 <td>{{ SPECIAL_KIND_LABEL[n.kind] }}</td>
                 <td class="num">{{ SPECIAL_USES_EVENT[n.kind] ? dollars(n.eventRevenue) : '—' }}</td>
                 <td class="num">{{ n.kind === 'catering' ? 'normal night' : dollars(n.expectedRevenue) }}<span v-if="n.kind === 'buyout'" class="quiet-note small"> buyout price</span></td>
+                <td class="num">
+                  <template v-if="n.commission">
+                    {{ dollars(n.commission) }}
+                    <div class="quiet-note small">paid {{ formatNightDate(n.commissionPaidOn!) }}</div>
+                  </template>
+                  <template v-else>None</template>
+                </td>
                 <td class="note-cell">
                   <template v-if="n.bookings">
                     <strong>{{ n.bookings.covers }}</strong> guests in {{ n.bookings.parties }} bookings
@@ -1011,6 +1018,7 @@ function formatNightDate(iso: string) {
             <template v-else-if="newSpecial.kind === 'offsite'"> No dinner service that night, so no dine-in revenue.</template>
             <template v-else-if="newSpecial.kind === 'catering'"> Catering runs alongside a normal night.</template>
           </div>
+          <div class="quiet-note small">Commission: 3% of a ticketed event (enter drinks as dine-in), 5% of a buyout price, off-site event or catering; none for Tasting Collective. Enter amounts without tax, fees or tips.</div>
           <div class="quiet-note small">Adding a date that's already listed replaces it (a blank "Booked on" keeps the one already saved). "Booked on" is when the deposit was paid or the agreement signed; Sales Strategy uses it to time event outreach.</div>
           <div class="section-note buyout-rates-row">
             <span>Buyout guaranteed minimum: Tue–Thu $</span>

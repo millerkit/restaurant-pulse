@@ -3,6 +3,7 @@ import site from '~/config/site.json'
 import { CATEGORIES, CATEGORY_DIRECTION, CATEGORY_LABEL, MONTH_NAMES, type BudgetAccount, type Category, type MonthData, countPaydays, currentAsOfDay, currentAsOfMonth, daysInMonth, hybridYearExpectedToDate, hybridYearTotals, hybridYearTotalsPastActual, isMonthClosed, isMonthCurrent, monthCategoryBudget, monthsElapsedInYear, netIncome, paceStatus, tintRowClass, tintRowStyle, useActualsYear, useBudgetYear, useBudgetYearSelection, varianceTint } from '~/composables/useBudgetData'
 import type { NightlyProjectionSummary } from '~/utils/revenueProjection'
 import { projectCurrentMonth, type ToastFeesContext } from '~/utils/monthProjection'
+import { COMMISSION_ACCOUNT } from '#shared/utils/commission'
 
 useHead({ title: `${site.restaurantName} — Budget` })
 
@@ -1366,6 +1367,7 @@ function exportForQuickBooks() {
                       <span v-else class="amount-input readonly">
                         ${{ Math.round(computedAccountAmount(acc)).toLocaleString() }}
                         <NuxtLink v-if="acc.benefitsManaged" to="/staff-hours" class="labor-managed-note">Edit in Benefits Management</NuxtLink>
+                        <NuxtLink v-else-if="acc.accountNumber === COMMISSION_ACCOUNT" to="/budget/revenue" class="labor-managed-note">From Sales Plan events</NuxtLink>
                         <NuxtLink v-else-if="acc.laborManaged" to="/budget/labor" class="labor-managed-note">Edit in Staffing Plan</NuxtLink>
                         <NuxtLink v-else-if="acc.category === 'revenue'" to="/budget/revenue" class="labor-managed-note">Edit in Sales Plan</NuxtLink>
                       </span>

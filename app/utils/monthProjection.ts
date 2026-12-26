@@ -38,9 +38,9 @@ export function projectToastFees(actual: number, toastFees: ToastFeesContext | n
   return actual + toastFees.rate * (toastFees.pendingDineIn + nightly.remainingTotal)
 }
 // ICHRA (monthly charges) plus one-time or event-driven payments that don't repeat each
-// payroll (catering profit share, bonus, PTO, catering waitstaff): scaling these by the
+// payroll (commission, catering profit share, bonus, PTO, catering waitstaff): scaling these by the
 // payroll fraction overstated them (a $5.3K profit share projected as $6.6K).
-export const LUMP_LABOR_ACCOUNT_NUMBERS = new Set(['6068', '6066', '6004', '6006', '6063', '6031'])
+export const LUMP_LABOR_ACCOUNT_NUMBERS = new Set(['6001', '6068', '6066', '6004', '6006', '6063', '6031'])
 
 export type ProjectionRule = 'steady' | 'payroll' | 'lump'
 export function projectionRule(acc: Pick<BudgetAccount, 'category' | 'accountNumber'>): ProjectionRule {

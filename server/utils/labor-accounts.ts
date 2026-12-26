@@ -5,6 +5,8 @@ import type Database from 'better-sqlite3'
 import type { GroupKey, LaborAccount, LaborSlot, LaborTaxRates, RoleClass } from '../../shared/utils/labor-model'
 
 import { groupBenefitAmounts } from './group-benefits'
+import { loadSpecialNights } from './special-nights'
+import { COMMISSION_ACCOUNT, commissionByPayMonth } from '../../shared/utils/commission'
 
 type Db = Database.Database
 
@@ -81,9 +83,14 @@ export function loadLaborAccounts(db: Db, year?: number): LaborAccountFull[] {
   // and the ICHRA lines it replaced at $0 (server/utils/group-benefits.ts).
   const planAmounts = year == null ? null : groupBenefitAmounts(db, year)
 
+  // The Commission line follows the dated special nights (shared/utils/commission.ts).
+  const commission = year == null ? null : commissionByPayMonth([...loadSpecialNights(db, `${year - 1}-12-01`, `${year}-12-31`).values()], year)
+  const amountsFor = (r: any): (number | null)[] | null => r.payType !== 'flat' ? null
+    : r.accountNumber === COMMISSION_ACCOUNT ? commission : planAmounts?.get(r.accountNumber) ?? null
+
   return accountRows.map(r => ({
-    monthlyAmounts: (r.payType === 'flat' && planAmounts?.get(r.accountNumber)) || null,
-    managedBy: r.payType === 'flat' && planAmounts?.has(r.accountNumber) ? 'group_plan' as const : null,
+    monthlyAmounts: amountsFor(r),
+    managedBy: !amountsFor(r) ? null : r.accountNumber === COMMISSION_ACCOUNT ? 'commission' as const : 'group_plan' as const,
     accountId: r.accountId,
     accountNumber: r.accountNumber,
     name: r.name,
