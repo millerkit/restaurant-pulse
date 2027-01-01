@@ -190,9 +190,20 @@ const goal = computed(() => {
       row('Left after the loans', 'left')
     ],
     projectedLeft: projected.left,
-    salesGap: projected.sales - sales
+    salesGaps: [0, budgeted.sales - sales, projected.sales - sales],
+    lefts: [0, budgeted.left, projected.left]
   }
 })
+// The indicator under Budgeted and Projected on the sales and bottom rows. Needed (column 0) is the yardstick, so it has none.
+function goalStatus(key: string, column: number): { tone: 'good' | 'critical', text: string } | null {
+  if (!goal.value || column === 0) return null
+  if (key === 'sales') {
+    const gap = goal.value.salesGaps[column]!
+    return gap > -0.5 ? { tone: 'good', text: `✓ ${fmt(Math.max(0, gap))} above` } : { tone: 'critical', text: `▲ ${fmt(-gap)} short` }
+  }
+  if (key === 'left') return goal.value.lefts[column]! >= 0 ? { tone: 'good', text: '✓ Covered' } : { tone: 'critical', text: '▲ Short' }
+  return null
+}
 
 // Gift card cash is a pure cushion: shown beside the outlook, never part of
 // the breakeven, Net Income or Free Cash Flow.
@@ -444,13 +455,13 @@ async function submitPlan() {
               <tbody>
                 <tr v-for="row in goal.rows" :key="row.label" :class="{ 'goal-sales': row.key === 'sales', 'goal-total': row.key === 'left' }">
                   <th scope="row">{{ row.label }}</th>
-                  <td v-for="(value, i) in row.values" :key="i">{{ fmt(value) }}</td>
+                  <td v-for="(value, i) in row.values" :key="i">
+                    <span :class="goalStatus(row.key, i)?.tone">{{ fmt(value) }}</span>
+                    <span v-if="goalStatus(row.key, i)" :class="['chip', goalStatus(row.key, i)!.tone]">{{ goalStatus(row.key, i)!.text }}</span>
+                  </td>
                 </tr>
               </tbody>
             </table>
-            <div class="goal-gap">
-              <span :class="['chip', goal.salesGap >= 0 ? 'good' : 'critical']">{{ goal.salesGap >= 0 ? `✓ Projected sales ${fmt(goal.salesGap)} above needed` : `▲ Projected sales ${fmt(-goal.salesGap)} short` }}</span>
-            </div>
             <div v-if="data.yearProjection.giftCards" class="outlook-fcf">
               <div class="outlook-fcf-row sub"><span>Gift card cash since {{ fmtShort(data.yearProjection.giftCards.startDate) }}</span><span>{{ fmtSigned(data.yearProjection.giftCardCushion) }}</span></div>
               <div class="outlook-fcf-row with-gift"><span>Projected, with gift card cash</span><strong :class="goal.projectedLeft + data.yearProjection.giftCardCushion >= 0 ? 'pos' : 'neg'">{{ fmt(goal.projectedLeft + data.yearProjection.giftCardCushion) }}</strong></div>
@@ -745,15 +756,16 @@ async function submitPlan() {
 .goal-table tbody .goal-sales td, .goal-table tbody .goal-total td { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .goal-table tbody tr + tr > * { border-top: 1px solid var(--hair); }
 .goal-table tbody .goal-total > * { border-top: 2px solid var(--ink-3); }
-.goal-gap { margin-top: 10px; }
-.goal-gap .chip { white-space: normal; }
+.goal-table td > .good { color: var(--good-text); }
+.goal-table td > .critical { color: var(--critical-text); }
+.goal-table td > .chip { display: flex; width: fit-content; margin: 4px 0 0 auto; letter-spacing: 0; }
 @media (min-width: 561px) {
   .goal-table { table-layout: fixed; }
   .goal-table thead tr > :first-child { width: 34%; }
 }
 /* Three money columns don't fit beside the labels on a phone: each label goes above its own numbers. */
 @media (max-width: 560px) {
-  .goal-table tr { display: grid; grid-template-columns: repeat(3, 1fr); padding: 7px 0; }
+  .goal-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 7px 0; }
   .goal-table th, .goal-table td { padding: 0; }
   .goal-table thead td { display: none; }
   .goal-table thead tr { padding-top: 0; }
@@ -761,6 +773,7 @@ async function submitPlan() {
   .goal-table tbody th { grid-column: 1 / -1; font-size: 12px; }
   .goal-table tbody td { font-size: 13px; }
   .goal-table tbody .goal-sales td, .goal-table tbody .goal-total td { font-size: 15px; }
+  .goal-table td > .chip { font-size: 9px; padding: 2px 4px; }
   .goal-table tbody tr + tr > *, .goal-table tbody .goal-total > * { border-top: 0; }
   .goal-table tbody tr + tr { border-top: 1px solid var(--hair); }
   .goal-table tbody tr.goal-total { border-top: 2px solid var(--ink-3); }

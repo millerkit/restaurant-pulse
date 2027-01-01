@@ -7923,3 +7923,6 @@ The table now fills the card (Kit: unused space on a 13-inch MacBook).
 Budgeted became the budget for all 12 months: with actuals mixed in it would have matched Projected all year. The chip now compares projected
 sales with needed. The two Cash Left After Loans cards (same total twice) became one, for 2026 as well, with no $0 rows before the first sync.
 On phones each label sits above its three numbers. Checked with made-up figures on a simulated Feb 15, 2027; typecheck 234 before and after.
+
+2027-01-01, later: the chip under the year-end table became green/red numbers with a ✓/▲ chip each, on the Sales and Left after the loans rows, for
+Budgeted and Projected (Kit). Needed has none: it is what the others are compared with.
