@@ -7916,4 +7916,10 @@ finished months, budget for the rest) instead of the latest forecast, so it matc
 except loan interest, loan interest, loan principal, left after the loans; the sales gap is a chip underneath. Interest and principal are the
 year's scheduled payments (2027: $82,107 + $175,886 = $257,993), not account 7020, which also holds Miller interest accrued but not paid, so
 Budgeted ends at the same shortfall as the Budget card. The separate profit goal was dropped here; it is still a tile on the Budget Total tab.
-Checked in the browser with made-up figures close to production's, phone width included; not checked against production.
+Checked in the browser with made-up figures close to production's, phone width included; production then showed the expected $188,703 shortfall.
+The table now fills the card (Kit: unused space on a 13-inch MacBook).
+
+2027-01-01, later: Projected column added and the two Year-End Outlook cards (Budget, Latest forecast) removed, since the table says it all (Kit).
+Budgeted became the budget for all 12 months: with actuals mixed in it would have matched Projected all year. The chip now compares projected
+sales with needed. The two Cash Left After Loans cards (same total twice) became one, for 2026 as well, with no $0 rows before the first sync.
+On phones each label sits above its three numbers. Checked with made-up figures on a simulated Feb 15, 2027; typecheck 234 before and after.

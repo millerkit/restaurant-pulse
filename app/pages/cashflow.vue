@@ -141,21 +141,18 @@ const outlook = computed(() => {
     currentMonthRevenueProjection
   })
 })
-const OUTLOOK_TITLE: Record<string, string> = { budget: 'Budget', forecast: 'Latest forecast' }
-const OUTLOOK_KIND: Record<string, string> = {
-  budget: 'If the rest of the year hits budget',
-  forecast: 'With this month forecast night by night'
-}
 const projectedFreeCashFlowForYear = computed<number | null>(() => {
   if (projectedNetIncomeForYear.value === null || !data.value) return null
   return projectedNetIncomeForYear.value - data.value.yearProjection.breakevenNetIncome
 })
 
-// The sales goal as a sum: what this year needs beside what is budgeted, from sales down to what is left after
-// the loans. Both columns use the budget base (actuals for finished months, budget for the rest); this month's
-// live forecast is on the Latest forecast card below. Loan interest and principal are the year's scheduled
-// payments, so interest the P&L records but nobody is paid this year (Miller's, until July 2027) is in neither
-// row, and depreciation is left out of expenses: that is what makes Budgeted end at Net Income − breakevenNetIncome.
+// The year as a sum, in three columns: the sales needed, the budget, and where the year is heading.
+//   Needed    — finished months' actuals and the remaining budget, with sales raised until nothing is short
+//   Budgeted  — the budget for all 12 months, finished ones included
+//   Projected — actuals for finished months, this month's night-by-night forecast, budget after that
+// Loan interest and principal are the year's scheduled payments, so interest the P&L records but nobody is paid
+// this year (Miller's, until July 2027) is in neither row, and depreciation is left out of expenses: that is
+// what makes Projected end at Net Income − breakevenNetIncome.
 const goal = computed(() => {
   const baseline = baselineYearTotals.value
   if (!baseline || !data.value) return null
@@ -164,23 +161,36 @@ const goal = computed(() => {
   const { loanInterestExpenseForYear, budgetedDepreciationForYear } = data.value.covenant.fullYearProjectionInputs
   const loans = data.value.covenant.annualDebtService
   const interest = loans.interest + loans.catchUpInterest
-  const expenses = baseline.labor + baseline.opex + (baseline.other_expense ?? 0) - (baseline.other_income ?? 0)
-    - loanInterestExpenseForYear - budgetedDepreciationForYear
-  const neededCogs = sales * baseline.cogs / baseline.revenue
-  const left = (revenue: number, cogs: number) => {
-    const n = revenue - cogs - expenses - interest - loans.principal
-    return Math.abs(n) < 0.5 ? 0 : n
+
+  type Totals = typeof baseline
+  const column = (t: Totals, loanInterestInTotals: number) => {
+    const expenses = t.labor + t.opex + (t.other_expense ?? 0) - (t.other_income ?? 0)
+      - loanInterestInTotals - budgetedDepreciationForYear
+    const left = t.revenue - t.cogs - expenses - interest - loans.principal
+    return { sales: t.revenue, cogs: -t.cogs, expenses: -expenses, left: Math.abs(left) < 0.5 ? 0 : left }
   }
+  // Month 1 as the first open month = no finished months, so every month is its budget.
+  const fullBudget = hybridYearTotalsPastActual((m, cat) => monthCategoryBudget(budgetMonthlyData.value[m - 1], cat), [], 1)
+  const budgetedLoanInterest = budgetMonthlyData.value.reduce((sum, month) =>
+    sum + month.accounts.reduce((t, a) => t + (a.accountNumber === '7020' ? a.amount ?? 0 : 0), 0), 0)
+
+  const needed = column({ ...baseline, revenue: sales, cogs: sales * baseline.cogs / baseline.revenue }, loanInterestExpenseForYear)
+  const budgeted = column(fullBudget, budgetedLoanInterest)
+  const projected = column(outlook.value?.scenarios.at(-1)?.totals ?? baseline, loanInterestExpenseForYear)
+  const row = (label: string, key: 'sales' | 'cogs' | 'expenses' | 'left') =>
+    ({ label, key, values: [needed[key], budgeted[key], projected[key]] })
+  const loanRow = (label: string, amount: number) => ({ label, key: 'loan', values: [-amount, -amount, -amount] })
   return {
     rows: [
-      { label: 'Sales', needed: sales, budgeted: baseline.revenue },
-      { label: 'Food & drink cost', needed: -neededCogs, budgeted: -baseline.cogs },
-      { label: 'Expenses, except loan interest', needed: -expenses, budgeted: -expenses },
-      { label: 'Loan interest', needed: -interest, budgeted: -interest },
-      { label: 'Loan principal', needed: -loans.principal, budgeted: -loans.principal }
+      row('Sales', 'sales'),
+      row('Food & drink cost', 'cogs'),
+      row('Expenses, except loan interest', 'expenses'),
+      loanRow('Loan interest', interest),
+      loanRow('Loan principal', loans.principal),
+      row('Left after the loans', 'left')
     ],
-    left: { needed: left(sales, neededCogs), budgeted: left(baseline.revenue, baseline.cogs) },
-    salesGap: baseline.revenue - sales
+    projectedLeft: projected.left,
+    salesGap: projected.sales - sales
   }
 })
 
@@ -354,35 +364,33 @@ async function submitPlan() {
           <div class="section-label">Cash Left After Loans (Free Cash Flow)</div>
         </div>
 
-        <div class="hero-row">
-          <div class="hero-card anchor">
-            <div class="hero-top">
-              <span class="period">{{ finished ? `${YEAR}: left after the loans` : `${YEAR} so far: left after the loans` }}</span>
-              <span v-if="data.thisYear.freeCashFlow.hasData" :class="['chip', data.thisYear.freeCashFlow.freeCashFlow >= 0 ? 'good' : 'critical']">
-                {{ data.thisYear.freeCashFlow.freeCashFlow >= 0 ? 'Covered' : 'Short' }}
-              </span>
-            </div>
-            <div class="figure">{{ fmt(data.thisYear.freeCashFlow.freeCashFlow) }}</div>
-            <div v-if="data.thisYear.freeCashFlow.hasData" class="caption">{{ data.thisYear.freeCashFlow.freeCashFlow >= 0 ? 'Profit covered the money put toward the loans, with this much left over.' : 'Profit fell this much short of the money put toward the loans.' }} Gift cards count only when they're used.</div>
-            <div v-else class="caption">Nothing synced from QuickBooks for {{ YEAR }} yet.</div>
+        <div class="hero-card anchor fcf-card">
+          <div class="hero-top">
+            <span class="period">{{ finished ? `${YEAR} full year` : `${YEAR} so far` }}</span>
+            <span v-if="data.thisYear.freeCashFlow.hasData" :class="['chip', data.thisYear.freeCashFlow.freeCashFlow >= 0 ? 'good' : 'critical']">
+              {{ data.thisYear.freeCashFlow.freeCashFlow >= 0 ? '✓ Covered' : '▲ Short' }}
+            </span>
           </div>
+          <div v-if="!data.thisYear.freeCashFlow.hasData" class="caption">Nothing synced from QuickBooks for {{ YEAR }} yet.</div>
+          <template v-else>
+            <div>
+              <!-- 2027 on: every loan is paid from the reserve, so the whole sum fits in one short list. -->
+              <template v-if="data.allFromReserve">
+                <div class="fcf-row"><span>Net Income (profit, from QuickBooks)</span><span>{{ fmt(data.thisYear.freeCashFlow.netIncome) }}</span></div>
+                <div v-if="data.thisYear.freeCashFlow.depreciation !== 0" class="fcf-row"><span>+ Depreciation (an expense with no cash paid)</span><span>{{ fmt(data.thisYear.freeCashFlow.depreciation) }}</span></div>
+                <div class="fcf-row"><span>+ Loan interest (already taken out of profit, but the reserve pays it)</span><span>{{ fmt(data.thisYear.freeCashFlow.actualLoanInterest) }}</span></div>
+                <div class="fcf-row"><span>− Moved into the loan reserve (covers principal and interest)</span><span>{{ fmt(-data.thisYear.freeCashFlow.reserveTransfers) }}</span></div>
+              </template>
+              <template v-else>
+                <div class="fcf-row"><span>Profit, with non-cash costs added back</span><span>{{ fmt(fcfEarned) }}</span></div>
+                <div class="fcf-row"><span>Put toward the loans (beyond the interest already in profit)</span><span>{{ fmt(-fcfTowardLoans) }}</span></div>
+              </template>
+              <div class="fcf-row total"><span>{{ data.thisYear.freeCashFlow.freeCashFlow >= 0 ? 'Left after the loans' : 'Short of covering the loans' }}</span><span>{{ fmt(data.thisYear.freeCashFlow.freeCashFlow) }}</span></div>
+            </div>
+            <div class="caption">Gift cards count only when they're used.</div>
+          </template>
         </div>
-
-        <!-- 2027 on: every loan is paid from the reserve, so the whole sum fits in one short list. -->
-        <div v-if="data.allFromReserve" class="fcf-breakdown">
-          <div class="fcf-row"><span>Net Income (profit, from QuickBooks)</span><span>{{ fmt(data.thisYear.freeCashFlow.netIncome) }}</span></div>
-          <div v-if="data.thisYear.freeCashFlow.depreciation !== 0" class="fcf-row"><span>+ Depreciation (an expense with no cash paid)</span><span>{{ fmt(data.thisYear.freeCashFlow.depreciation) }}</span></div>
-          <div class="fcf-row"><span>+ Loan interest (already taken out of profit, but the reserve pays it)</span><span>{{ fmt(data.thisYear.freeCashFlow.actualLoanInterest) }}</span></div>
-          <div class="fcf-row"><span>− Moved into the loan reserve (covers principal and interest)</span><span>{{ fmt(-data.thisYear.freeCashFlow.reserveTransfers) }}</span></div>
-          <div class="fcf-row total"><span>{{ data.thisYear.freeCashFlow.freeCashFlow >= 0 ? '= Left after the loans' : '= Short of covering the loans so far' }}</span><span>{{ fmt(data.thisYear.freeCashFlow.freeCashFlow) }}</span></div>
-        </div>
-        <template v-else>
-        <div class="fcf-breakdown">
-          <div class="fcf-row"><span>Profit, with non-cash costs added back</span><span>{{ fmt(fcfEarned) }}</span></div>
-          <div class="fcf-row"><span>Put toward the loans (beyond the interest already in profit)</span><span>{{ fmt(-fcfTowardLoans) }}</span></div>
-          <div class="fcf-row total"><span>{{ data.thisYear.freeCashFlow.freeCashFlow >= 0 ? 'Left after the loans' : 'Short of covering the loans' }}</span><span>{{ fmt(data.thisYear.freeCashFlow.freeCashFlow) }}</span></div>
-        </div>
-        <details class="fcf-details">
+        <details v-if="!data.allFromReserve" class="fcf-details">
           <summary>Show the math</summary>
           <div class="fcf-breakdown">
             <div class="fcf-row"><span>Net Income (from QBO P&amp;L)</span><span>{{ fmt(data.thisYear.freeCashFlow.netIncome) }}</span></div>
@@ -394,7 +402,6 @@ async function submitPlan() {
             <div class="fcf-row"><span>− Moved into the loan reserve (covers principal and interest)</span><span>{{ fmt(-data.thisYear.freeCashFlow.reserveTransfers) }}</span></div>
           </div>
         </details>
-        </template>
       </section>
 
       <!-- Year-end projection — how much profit is needed to actually
@@ -432,90 +439,29 @@ async function submitPlan() {
           <div class="hero-card anchor">
             <table class="goal-table">
               <thead>
-                <tr><td></td><th scope="col">Needed</th><th scope="col">Budgeted</th></tr>
+                <tr><td></td><th scope="col">Needed</th><th scope="col">Budgeted</th><th scope="col">Projected</th></tr>
               </thead>
               <tbody>
-                <tr v-for="(row, i) in goal.rows" :key="row.label" :class="{ 'goal-sales': i === 0 }">
+                <tr v-for="row in goal.rows" :key="row.label" :class="{ 'goal-sales': row.key === 'sales', 'goal-total': row.key === 'left' }">
                   <th scope="row">{{ row.label }}</th>
-                  <td>{{ fmt(row.needed) }}</td>
-                  <td>{{ fmt(row.budgeted) }}</td>
-                </tr>
-                <tr class="goal-total">
-                  <th scope="row">Left after the loans</th>
-                  <td>{{ fmt(goal.left.needed) }}</td>
-                  <td>{{ fmt(goal.left.budgeted) }}</td>
+                  <td v-for="(value, i) in row.values" :key="i">{{ fmt(value) }}</td>
                 </tr>
               </tbody>
             </table>
             <div class="goal-gap">
-              <span :class="['chip', goal.salesGap >= 0 ? 'good' : 'critical']">{{ goal.salesGap >= 0 ? `✓ Budgeted sales ${fmt(goal.salesGap)} above needed` : `▲ Budgeted sales ${fmt(-goal.salesGap)} short` }}</span>
+              <span :class="['chip', goal.salesGap >= 0 ? 'good' : 'critical']">{{ goal.salesGap >= 0 ? `✓ Projected sales ${fmt(goal.salesGap)} above needed` : `▲ Projected sales ${fmt(-goal.salesGap)} short` }}</span>
+            </div>
+            <div v-if="data.yearProjection.giftCards" class="outlook-fcf">
+              <div class="outlook-fcf-row sub"><span>Gift card cash since {{ fmtShort(data.yearProjection.giftCards.startDate) }}</span><span>{{ fmtSigned(data.yearProjection.giftCardCushion) }}</span></div>
+              <div class="outlook-fcf-row with-gift"><span>Projected, with gift card cash</span><strong :class="goal.projectedLeft + data.yearProjection.giftCardCushion >= 0 ? 'pos' : 'neg'">{{ fmt(goal.projectedLeft + data.yearProjection.giftCardCushion) }}</strong></div>
+              <template v-if="decEstimate">
+                <div class="outlook-fcf-row sub"><span>December gift cards still to come (estimate)</span><span>{{ fmtSigned(decEstimate.remainingNet) }}</span></div>
+                <div class="outlook-fcf-row with-gift"><span>With December's expected gift cards</span><strong :class="goal.projectedLeft + data.yearProjection.giftCardCushion + decEstimate.remainingNet >= 0 ? 'pos' : 'neg'">{{ fmt(goal.projectedLeft + data.yearProjection.giftCardCushion + decEstimate.remainingNet) }}</strong></div>
+              </template>
             </div>
           </div>
         </div>
-        <div v-if="outlook" class="outlook">
-          <div class="section-head">
-            <div class="section-label">Year-End Outlook</div>
-            <div class="section-note">Where {{ YEAR }} is headed, with this month's latest forecast</div>
-          </div>
-          <div class="hero-row two-up">
-            <div v-for="sc in outlook.scenarios" :key="sc.key" :class="['hero-card', sc.key === 'budget' && 'anchor']">
-              <div class="hero-top">
-                <span class="period">{{ OUTLOOK_TITLE[sc.key] }}</span>
-                <span :class="['chip', sc.netIncome >= data.yearProjection.breakevenNetIncome ? 'good' : 'critical']">
-                  {{ sc.netIncome >= data.yearProjection.breakevenNetIncome ? `✓ ${fmt(sc.netIncome - data.yearProjection.breakevenNetIncome)} above needed` : `▲ ${fmt(data.yearProjection.breakevenNetIncome - sc.netIncome)} short` }}
-                </span>
-              </div>
-              <div class="outlook-kind">{{ OUTLOOK_KIND[sc.key] }}</div>
-              <div class="figure">{{ fmt(sc.netIncome) }} <span class="figure-label">Net Income</span></div>
-              <div class="caption">{{ fmt(sc.totals.revenue) }} revenue<template v-if="sc.key !== 'budget'">
-                · {{ fmt(sc.netIncome - outlook.scenarios[0]!.netIncome) }} vs. budget</template></div>
-              <div class="outlook-fcf">
-                <div class="outlook-fcf-row">
-                  <span>Projected year-end cash left after loans</span>
-                  <strong :class="sc.netIncome - data.yearProjection.breakevenNetIncome >= 0 ? 'pos' : 'neg'">{{ fmt(sc.netIncome - data.yearProjection.breakevenNetIncome) }}</strong>
-                </div>
-                <template v-if="data.yearProjection.giftCards">
-                  <div class="outlook-fcf-row sub">
-                    <span>Gift card cash since {{ fmtShort(data.yearProjection.giftCards.startDate) }}</span>
-                    <span>{{ fmtSigned(data.yearProjection.giftCardCushion) }}</span>
-                  </div>
-                  <div class="outlook-fcf-row with-gift">
-                    <span>With gift card cash</span>
-                    <strong :class="sc.netIncome - data.yearProjection.breakevenNetIncome + data.yearProjection.giftCardCushion >= 0 ? 'pos' : 'neg'">{{ fmt(sc.netIncome - data.yearProjection.breakevenNetIncome + data.yearProjection.giftCardCushion) }}</strong>
-                  </div>
-                  <template v-if="decEstimate">
-                    <div class="outlook-fcf-row sub">
-                      <span>December gift cards still to come (estimate)</span>
-                      <span>{{ fmtSigned(decEstimate.remainingNet) }}</span>
-                    </div>
-                    <div class="outlook-fcf-row with-gift">
-                      <span>With December's expected gift cards</span>
-                      <strong :class="sc.netIncome - data.yearProjection.breakevenNetIncome + data.yearProjection.giftCardCushion + decEstimate.remainingNet >= 0 ? 'pos' : 'neg'">{{ fmt(sc.netIncome - data.yearProjection.breakevenNetIncome + data.yearProjection.giftCardCushion + decEstimate.remainingNet) }}</strong>
-                    </div>
-                  </template>
-                </template>
-              </div>
-            </div>
-          </div>
-          <div v-if="!outlook.scenarios.some(s => s.key === 'forecast')" class="quiet-note small">The latest-forecast card appears once this month's sales projection is available.</div>
-        </div>
-
-        <!-- Fallback when the outlook can't be built (no year totals yet): the plain budget projection. -->
-        <div v-else-if="!finished && projectedNetIncomeForYear !== null" class="hero-row two-up">
-          <div class="hero-card anchor">
-            <div class="hero-top">
-              <span class="period">Profit projected this year</span>
-              <span :class="['chip', projectedNetIncomeForYear >= (data.yearProjection.breakevenNetIncome ?? data.yearProjection.breakevenNetIncome) ? 'good' : 'critical']">
-                {{ projectedNetIncomeForYear >= (data.yearProjection.breakevenNetIncome ?? data.yearProjection.breakevenNetIncome) ? 'On pace to cover it' : 'Short of covering it' }}
-              </span>
-            </div>
-            <div class="figure">{{ fmt(projectedNetIncomeForYear) }}</div>
-            <div class="caption">Actuals for closed months, budget for the rest.</div>
-          </div>
-        </div>
-        <div v-if="!finished && !outlook && projectedFreeCashFlowForYear !== null" class="section-note">
-          At budget, projected year-end cash left after loans: <strong>{{ fmt(projectedFreeCashFlowForYear) }}</strong>
-        </div>
+        <div v-else-if="!finished && budgetMonthlyData.length" class="quiet-note">No {{ YEAR }} sales budget yet.</div>
       </section>
 
       <!-- Month-by-month operating cash runway from an entered checking balance (Kit, 2026-12-15). -->
@@ -789,7 +735,7 @@ async function submitPlan() {
 </template>
 
 <style scoped>
-.goal-table { width: 100%; max-width: 640px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.goal-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .goal-table th, .goal-table td { padding: 7px 0 7px 16px; text-align: right; vertical-align: baseline; white-space: nowrap; }
 .goal-table tr > :first-child { padding-left: 0; text-align: left; white-space: normal; }
 .goal-table thead th { padding-top: 0; font-size: 13px; font-weight: 600; color: var(--ink-2); }
@@ -801,17 +747,25 @@ async function submitPlan() {
 .goal-table tbody .goal-total > * { border-top: 2px solid var(--ink-3); }
 .goal-gap { margin-top: 10px; }
 .goal-gap .chip { white-space: normal; }
-@media (max-width: 560px) {
-  .goal-table th, .goal-table td { padding-left: 8px; }
-  .goal-table tbody th { font-size: 13px; }
-  .goal-table tbody td { font-size: 14px; }
-  .goal-table tbody .goal-sales td, .goal-table tbody .goal-total td { font-size: 16px; }
+@media (min-width: 561px) {
+  .goal-table { table-layout: fixed; }
+  .goal-table thead tr > :first-child { width: 34%; }
 }
-.outlook { margin: 18px 0 4px; }
-.outlook .section-head { margin-bottom: 14px; }
-.outlook .hero-card .figure { font-size: 30px; }
-.outlook .figure-label { font-size: 16px; font-weight: 700; letter-spacing: 0; white-space: nowrap; }
-.outlook .outlook-kind { font-size: 12px; font-weight: 600; color: var(--ink-2); line-height: 1.35; }
+/* Three money columns don't fit beside the labels on a phone: each label goes above its own numbers. */
+@media (max-width: 560px) {
+  .goal-table tr { display: grid; grid-template-columns: repeat(3, 1fr); padding: 7px 0; }
+  .goal-table th, .goal-table td { padding: 0; }
+  .goal-table thead td { display: none; }
+  .goal-table thead tr { padding-top: 0; }
+  .goal-table thead tr > :first-child, .goal-table thead th { text-align: right; font-size: 12px; }
+  .goal-table tbody th { grid-column: 1 / -1; font-size: 12px; }
+  .goal-table tbody td { font-size: 13px; }
+  .goal-table tbody .goal-sales td, .goal-table tbody .goal-total td { font-size: 15px; }
+  .goal-table tbody tr + tr > *, .goal-table tbody .goal-total > * { border-top: 0; }
+  .goal-table tbody tr + tr { border-top: 1px solid var(--hair); }
+  .goal-table tbody tr.goal-total { border-top: 2px solid var(--ink-3); }
+}
+.fcf-card .fcf-row.total { font-size: 18px; }
 .hero-row { display: grid; grid-template-columns: 1fr; gap: 14px; margin-bottom: 1rem; }
 .hero-row.two-up { grid-template-columns: 1fr 1fr; }
 .hero-row.three-up { grid-template-columns: 1fr 1fr 1fr; }
@@ -836,6 +790,7 @@ async function submitPlan() {
   font-size: 13px; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums;
 }
 .fcf-row:last-child { border-bottom: none; }
+.fcf-row > :last-child { white-space: nowrap; }
 .outlook-fcf { margin-top: auto; border-top: 1px solid var(--hair); padding-top: 10px; display: flex; flex-direction: column; gap: 4px; font-variant-numeric: tabular-nums; }
 .outlook-fcf-row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--ink); }
 .outlook-fcf-row strong { font-size: 15px; }
