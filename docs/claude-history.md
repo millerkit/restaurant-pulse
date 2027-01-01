@@ -7897,3 +7897,11 @@ current month uses the same projection. `projectCurrentMonth` now uses the large
 first paycheck posts, and for steady lines until the month has synced, or while the line is at $0 with under a quarter of the month in
 (`EARLY_MONTH_FRACTION`). Compared old and new at six points in January with made-up data: only the days before the first paycheck changed.
 A steady line that has posted is still scaled from day one, so food & drink can swing in the first few days. Typecheck 234.
+
+## 2027-01-01: one sales goal card on Cash & Loans
+
+Kit found "Cash still needed for the loans" and "Profit needed to cover the loans" hard to tell apart (one was remaining cash from today, the
+other full-year profit at the $5,000/week plan). Both were replaced, for the open year, by one "sales goal" card. Profit needed for 2027 on now
+follows scheduled loan payments (`cashflow.get.ts`), and the Budget Total tab uses the same figure and function (it used principal alone, which
+missed the Miller interest accrued but not paid). "Cash still needed" was already on the reserve card as "Still to transfer". Checked locally,
+where 2027 costs are mostly unbudgeted, so the local amounts are not meaningful; not yet checked against production figures.

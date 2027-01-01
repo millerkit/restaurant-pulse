@@ -852,8 +852,10 @@ export function cashflowForYear(year: number) {
   const remainingTransfers = finished ? 0 : minimumRemainingDeposits ?? Math.max(0, reservePaymentsLeft - reserveState.saved)
   const remainingLoanCashNeededForYear = sbaRemaining.principal + sbaRemaining.catchUpInterest + remainingTransfers
   // The transfers cover interest too, and interest is already inside Net Income, so the reserve's share comes off here.
-  const breakevenNetIncomeForYear = loanCashNeededForYear
-    - (allFromReserve ? loanInterestExpenseForYear : fullYearReserveFunded.interest + fullYearReserveFunded.catchUpInterest + RESERVE_INTEREST_TIMING_2026)
+  // From 2027 it follows the year's scheduled loan payments, not the weekly transfer plan (Kit, 2027-01-01).
+  const breakevenNetIncomeForYear = (allFromReserve
+    ? fullYearReserveFunded.totalCashOut - loanInterestExpenseForYear
+    : loanCashNeededForYear - (fullYearReserveFunded.interest + fullYearReserveFunded.catchUpInterest + RESERVE_INTEREST_TIMING_2026))
     - budgetedDepreciationForYear - thisYearFreeCashFlow.preOpeningNonCashAddBack
 
   // ---- Eastern Bank DSCR covenant (informational only — see CLAUDE.md's

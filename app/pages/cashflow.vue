@@ -3,6 +3,7 @@ import site from '~/config/site.json'
 import { useBudgetYear, useActualsYear, hybridYearTotalsPastActual, monthCategoryBudget, netIncome, currentAsOfMonth, firstOpenMonth } from '~/composables/useBudgetData'
 import { businessToday } from '#shared/utils/business-year'
 import { yearOutlook } from '~/utils/yearOutlook'
+import { salesGoal } from '~/utils/salesGoal'
 import { projectMonthRevenue, type NightlyProjectionSummary } from '~/utils/revenueProjection'
 
 useHead({ title: `${site.restaurantName} — Cash & Loans` })
@@ -148,6 +149,17 @@ const OUTLOOK_KIND: Record<string, string> = {
 const projectedFreeCashFlowForYear = computed<number | null>(() => {
   if (projectedNetIncomeForYear.value === null || !data.value) return null
   return projectedNetIncomeForYear.value - data.value.yearProjection.breakevenNetIncome
+})
+
+// The one goal at a glance: this year's sales needed, beside the sales the year is heading for.
+const goal = computed(() => {
+  const baseline = baselineYearTotals.value
+  if (!baseline || !data.value) return null
+  const needed = data.value.yearProjection.breakevenNetIncome
+  const sales = salesGoal(baseline, needed)
+  const latest = outlook.value?.scenarios.at(-1)
+  if (sales === null || !latest) return null
+  return { sales, heading: latest.totals.revenue, neededProfit: needed, headingProfit: latest.netIncome }
 })
 
 // Gift card cash is a pure cushion: shown beside the outlook, never part of
@@ -372,8 +384,8 @@ async function submitPlan() {
           <div class="section-label">{{ finished ? 'Year-End Result' : 'Year-End Projection' }}</div>
           <div class="section-note">{{ YEAR }} full year</div>
         </div>
-        <div class="hero-row two-up">
-          <div v-if="finished" class="hero-card anchor">
+        <div v-if="finished" class="hero-row two-up">
+          <div class="hero-card anchor">
             <div class="hero-top">
               <span class="period">Net Income (profit)</span>
               <span v-if="projectedNetIncomeForYear !== null" :class="['chip', projectedNetIncomeForYear >= data.yearProjection.breakevenNetIncome ? 'good' : 'critical']">
@@ -386,19 +398,26 @@ async function submitPlan() {
               <div class="outlook-fcf-row with-gift"><span>Left after the loans, with gift card cash</span><strong :class="projectedFreeCashFlowForYear + data.yearProjection.giftCardCushion >= 0 ? 'pos' : 'neg'">{{ fmt(projectedFreeCashFlowForYear + data.yearProjection.giftCardCushion) }}</strong></div>
             </div>
           </div>
-          <div v-else class="hero-card">
-            <div class="hero-top">
-              <span class="period">Cash still needed for the loans</span>
-            </div>
-            <div class="figure">{{ fmt(data.yearProjection.remainingLoanCashNeeded) }}</div>
-            <div class="caption"><template v-if="data.allFromReserve">{{ fmt(data.yearProjection.reservePaymentsLeft) }} of {{ YEAR }} loan payments left, less {{ fmt(data.reserve.saved) }} already in the reserve.</template><template v-else>From now to Dec 31, including a safe buffer for {{ YEAR + 1 }}.</template> Your {{ fmt(data.yearProjection.weeklyTransferAmount) }}/week plan moves {{ fmt(data.yearProjection.plannedRemainingTransfers) }}.</div>
-          </div>
           <div class="hero-card">
             <div class="hero-top">
               <span class="period">Profit needed to cover the loans</span>
             </div>
             <div class="figure">{{ fmt(data.yearProjection.breakevenNetIncome) }}</div>
             <div class="caption">Full-year Net Income at which cash left after loans is $0.</div>
+          </div>
+        </div>
+        <div v-if="!finished && goal" class="hero-row">
+          <div class="hero-card anchor">
+            <div class="hero-top">
+              <span class="period">{{ YEAR }} sales goal</span>
+              <span :class="['chip', goal.heading >= goal.sales ? 'good' : 'critical']">
+                {{ goal.heading >= goal.sales ? `✓ ${fmt(goal.heading - goal.sales)} above` : `▲ ${fmt(goal.sales - goal.heading)} short` }}
+              </span>
+            </div>
+            <div class="figure">{{ fmt(goal.sales) }}</div>
+            <div class="caption">Covers all expenses and loan payments.</div>
+            <div class="goal-heading">On track for <strong>{{ fmt(goal.heading) }}</strong></div>
+            <div class="caption">Same goal as profit: {{ fmt(goal.neededProfit) }} needed, {{ fmt(goal.headingProfit) }} forecast.</div>
           </div>
         </div>
         <div v-if="outlook" class="outlook">
@@ -738,6 +757,7 @@ async function submitPlan() {
 </template>
 
 <style scoped>
+.goal-heading { margin: 10px 0 2px; font-size: 16px; }
 .outlook { margin: 18px 0 4px; }
 .outlook .section-head { margin-bottom: 14px; }
 .outlook .hero-card .figure { font-size: 30px; }

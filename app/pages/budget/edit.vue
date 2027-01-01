@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { salesGoal } from '~/utils/salesGoal'
 import site from '~/config/site.json'
 import { CATEGORIES, CATEGORY_DIRECTION, CATEGORY_LABEL, MONTH_NAMES, type BudgetAccount, type Category, type MonthData, countPaydays, currentAsOfDay, currentAsOfMonth, daysInMonth, hybridYearExpectedToDate, hybridYearTotals, hybridYearTotalsPastActual, isMonthClosed, isMonthCurrent, monthCategoryBudget, monthsElapsedInYear, netIncome, paceStatus, tintRowClass, tintRowStyle, useActualsYear, useBudgetYear, useBudgetYearSelection, varianceTint } from '~/composables/useBudgetData'
 import type { NightlyProjectionSummary } from '~/utils/revenueProjection'
@@ -31,7 +32,7 @@ watch(monthlyData, (months) => {
 }, { immediate: true })
 const { monthlyActuals, loadActualsYear } = useActualsYear(YEAR)
 // Scheduled loan principal for the year (not a P&L expense; shown under Net Income on the Total tab).
-const { data: loanPrincipal } = useFetch<{ months: number[], total: number }>('/api/budget/loan-principal', { query: { year: YEAR }, default: () => ({ months: [], total: 0 }) })
+const { data: loanPrincipal } = useFetch<{ months: number[], total: number, neededNetIncome: number }>('/api/budget/loan-principal', { query: { year: YEAR }, default: () => ({ months: [], total: 0, neededNetIncome: 0 }) })
 
 // Real "as of" month/day the Live Preview card paces against — see
 // currentAsOfMonth/currentAsOfDay in useBudgetData.ts for why this must be
@@ -845,16 +846,8 @@ function yearProjectedCategoryTotal(cat: Category): number {
   return yearProjectedTotals.value[cat]
 }
 const yearDisplayNetIncome = computed(() => netIncome(yearDisplayTotals.value))
-// Revenue needed to cover every expense plus loan principal (Net Income after principal = 0).
-// Food & drink cost scales with sales at the budget's own cost %; everything else is held at budget.
-const requiredRevenue = computed(() => {
-  const t = yearDisplayTotals.value
-  if (!t.revenue) return null
-  const costPct = t.cogs / t.revenue
-  if (costPct >= 1) return null
-  const fixed = t.labor + t.opex + (t.other_expense ?? 0) - (t.other_income ?? 0) +loanPrincipal.value.total
-  return fixed / (1 - costPct)
-})
+// Sales needed to cover every expense and the loan payments (shared with Cash & Loans).
+const requiredRevenue = computed(() => salesGoal(yearDisplayTotals.value, loanPrincipal.value.neededNetIncome))
 
 const yearLivePaceCards = computed(() => (['revenue', 'cogs', 'labor', 'opex'] as const).map(cat => {
   const actual = realYearCategoryTotal(cat)
@@ -1302,14 +1295,14 @@ function exportForQuickBooks() {
                 <td v-if="showProjectedColumn"><span class="amount-input readonly"><strong :class="netIncomeClass(yearProjectedNetIncome - loanPrincipal.total)">{{ formatNetIncome(yearProjectedNetIncome - loanPrincipal.total) }}</strong></span></td>
               </tr>
               <tr v-if="loanPrincipal.total > 0 && requiredRevenue !== null">
-                <th scope="row">Revenue needed to cover all expenses and principal</th>
+                <th scope="row">Sales needed to cover all expenses and loan payments</th>
                 <td><span class="amount-input readonly"><strong>${{ Math.round(requiredRevenue).toLocaleString() }}</strong></span></td>
                 <td v-if="showProjectedColumn"></td>
               </tr>
               <tr v-if="loanPrincipal.total > 0 && requiredRevenue !== null">
                 <td :colspan="3">
                   <div class="section-note">
-                    Solves for the revenue where Net Income after loan principal is $0: food &amp; drink cost rises with sales at this budget's {{ Math.round((yearDisplayTotals.cogs / yearDisplayTotals.revenue) * 100) }}% cost rate; labor, operating expenses and other income/expense stay as budgeted. That is ${{ Math.round(requiredRevenue - yearDisplayTotals.revenue).toLocaleString() }} more than the budgeted revenue.
+                    The same sales goal as Cash &amp; Loans: food &amp; drink cost rises with sales at this budget's {{ Math.round((yearDisplayTotals.cogs / yearDisplayTotals.revenue) * 100) }}% cost rate; labor, operating expenses and other income/expense stay as budgeted. That is ${{ Math.abs(Math.round(requiredRevenue - yearDisplayTotals.revenue)).toLocaleString() }} {{ requiredRevenue >= yearDisplayTotals.revenue ? 'more' : 'less' }} than the budgeted revenue.
                   </div>
                 </td>
               </tr>

@@ -499,6 +499,10 @@ area's own spend). Needs 3 nights; ✓/⚠ only when every comparison clears ±5
 the reserve (its loan payments not netted off). From 2027 (`allFromReserve`) that interest is all of 7020. 2026 (restated the same day) also adds
 back the pre-opening reclasses, subtracts the SBA principal paid directly through Oct 12, and takes the reserve's interest and payments from the schedule, less $10,491.67 of catch-up interest expensed in 2025, plus $911.46 Miller accrued unpaid. Never write "cash earned": say Net Income (profit). Gift card sales aren't in it until used.
 
+**Sales goal (2027-01-01, Kit)**: Year-End Projection is one card for the open year: the sales needed to cover all expenses and loan payments,
+beside the sales the year is on track for (`app/utils/salesGoal.ts`, also the Budget Total tab's "Sales needed" row). Profit needed from 2027 =
+the year's scheduled loan payments − 7020 interest − depreciation (not the weekly transfer plan). Cash still to transfer is on the reserve card. A finished year keeps its result cards.
+
 Two cards (simplified 2026-11-12): **Budget** (real actuals for closed months, budget for this month and later, which
 already follows the live forecast) and **Latest forecast** (same, but this month's revenue from the night-by-night
 projection, food & drink cost scaled with it). Labor, opex and other income/expense stay at budget. The old Recent
