@@ -7911,3 +7911,9 @@ where 2027 costs are mostly unbudgeted, so the local amounts are not meaningful;
 2027-01-01, later: the sales goal card became a small table (Kit: the "short" chip sat far from its numbers and the profit line was unclear).
 Columns Sales and Profit; rows goal, Budgeted, Difference, each chip under the pair it compares. "Budgeted" is the budget base (actuals for
 finished months, budget for the rest) instead of the latest forecast, so it matches the Budget card and the Budget Total tab.
+
+2027-01-01, later: the table was turned around and now shows the math (Kit). Columns Needed and Budgeted; rows sales, food & drink cost, expenses
+except loan interest, loan interest, loan principal, left after the loans; the sales gap is a chip underneath. Interest and principal are the
+year's scheduled payments (2027: $82,107 + $175,886 = $257,993), not account 7020, which also holds Miller interest accrued but not paid, so
+Budgeted ends at the same shortfall as the Budget card. The separate profit goal was dropped here; it is still a tile on the Budget Total tab.
+Checked in the browser with made-up figures close to production's, phone width included; not checked against production.

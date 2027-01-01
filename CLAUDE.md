@@ -500,7 +500,7 @@ the reserve (its loan payments not netted off). From 2027 (`allFromReserve`) tha
 back the pre-opening reclasses, subtracts the SBA principal paid directly through Oct 12, and takes the reserve's interest and payments from the schedule, less $10,491.67 of catch-up interest expensed in 2025, plus $911.46 Miller accrued unpaid. Never write "cash earned": say Net Income (profit). Gift card sales aren't in it until used.
 
 **Sales goal (2027-01-01, Kit)**: Year-End Projection is one card for the open year: the sales needed to cover all expenses and loan payments,
-with the budgeted sales under it and the same pair as profit (Goal / Budgeted / Difference; budget base, not the live forecast; `app/utils/salesGoal.ts`, also the Budget Total tab's "Sales needed" row). Profit needed from 2027 =
+as a sum with Needed and Budgeted columns: sales − food & drink − expenses except loan interest − scheduled loan interest − principal = left after the loans (Needed ends at $0; budget base, not the live forecast; `app/utils/salesGoal.ts`, also the Budget Total tab's "Sales needed" row). Profit needed from 2027 =
 the year's scheduled loan payments − 7020 interest − depreciation (not the weekly transfer plan). Cash still to transfer is on the reserve card. A finished year keeps its result cards.
 The Budget Total tab also shows three tiles (current and next year): profit needed, budgeted profit and the gap, each as a monthly and weekly average.
 

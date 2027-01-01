@@ -151,19 +151,36 @@ const projectedFreeCashFlowForYear = computed<number | null>(() => {
   return projectedNetIncomeForYear.value - data.value.yearProjection.breakevenNetIncome
 })
 
-// The one goal at a glance: the sales this year needs, with the budgeted sales under it, and the same
-// pair as profit. Both sides use the budget base (actuals for finished months, budget for the rest), so the
-// two gaps are the same shortfall; this month's live forecast is on the Latest forecast card below.
+// The sales goal as a sum: what this year needs beside what is budgeted, from sales down to what is left after
+// the loans. Both columns use the budget base (actuals for finished months, budget for the rest); this month's
+// live forecast is on the Latest forecast card below. Loan interest and principal are the year's scheduled
+// payments, so interest the P&L records but nobody is paid this year (Miller's, until July 2027) is in neither
+// row, and depreciation is left out of expenses: that is what makes Budgeted end at Net Income − breakevenNetIncome.
 const goal = computed(() => {
   const baseline = baselineYearTotals.value
   if (!baseline || !data.value) return null
-  const needed = data.value.yearProjection.breakevenNetIncome
-  const sales = salesGoal(baseline, needed)
+  const sales = salesGoal(baseline, data.value.yearProjection.breakevenNetIncome)
   if (sales === null) return null
-  const profit = netIncome(baseline)
+  const { loanInterestExpenseForYear, budgetedDepreciationForYear } = data.value.covenant.fullYearProjectionInputs
+  const loans = data.value.covenant.annualDebtService
+  const interest = loans.interest + loans.catchUpInterest
+  const expenses = baseline.labor + baseline.opex + (baseline.other_expense ?? 0) - (baseline.other_income ?? 0)
+    - loanInterestExpenseForYear - budgetedDepreciationForYear
+  const neededCogs = sales * baseline.cogs / baseline.revenue
+  const left = (revenue: number, cogs: number) => {
+    const n = revenue - cogs - expenses - interest - loans.principal
+    return Math.abs(n) < 0.5 ? 0 : n
+  }
   return {
-    sales: { goal: sales, budgeted: baseline.revenue, gap: baseline.revenue - sales },
-    profit: { goal: needed, budgeted: profit, gap: profit - needed }
+    rows: [
+      { label: 'Sales', needed: sales, budgeted: baseline.revenue },
+      { label: 'Food & drink cost', needed: -neededCogs, budgeted: -baseline.cogs },
+      { label: 'Expenses, except loan interest', needed: -expenses, budgeted: -expenses },
+      { label: 'Loan interest', needed: -interest, budgeted: -interest },
+      { label: 'Loan principal', needed: -loans.principal, budgeted: -loans.principal }
+    ],
+    left: { needed: left(sales, neededCogs), budgeted: left(baseline.revenue, baseline.cogs) },
+    salesGap: baseline.revenue - sales
   }
 })
 
@@ -415,28 +432,24 @@ async function submitPlan() {
           <div class="hero-card anchor">
             <table class="goal-table">
               <thead>
-                <tr><td></td><th scope="col">Sales</th><th scope="col">Profit</th></tr>
+                <tr><td></td><th scope="col">Needed</th><th scope="col">Budgeted</th></tr>
               </thead>
               <tbody>
-                <tr class="goal-line">
-                  <th scope="row">{{ YEAR }} goal</th>
-                  <td>{{ fmt(goal.sales.goal) }}</td>
-                  <td>{{ fmt(goal.profit.goal) }}</td>
+                <tr v-for="(row, i) in goal.rows" :key="row.label" :class="{ 'goal-sales': i === 0 }">
+                  <th scope="row">{{ row.label }}</th>
+                  <td>{{ fmt(row.needed) }}</td>
+                  <td>{{ fmt(row.budgeted) }}</td>
                 </tr>
-                <tr>
-                  <th scope="row">Budgeted</th>
-                  <td>{{ fmt(goal.sales.budgeted) }}</td>
-                  <td>{{ fmt(goal.profit.budgeted) }}</td>
-                </tr>
-                <tr class="goal-gap">
-                  <th scope="row">Difference</th>
-                  <td v-for="(g, key) in { sales: goal.sales.gap, profit: goal.profit.gap }" :key="key">
-                    <span :class="['chip', g >= 0 ? 'good' : 'critical']">{{ g >= 0 ? `✓ ${fmt(g)} above` : `▲ ${fmt(-g)} short` }}</span>
-                  </td>
+                <tr class="goal-total">
+                  <th scope="row">Left after the loans</th>
+                  <td>{{ fmt(goal.left.needed) }}</td>
+                  <td>{{ fmt(goal.left.budgeted) }}</td>
                 </tr>
               </tbody>
             </table>
-            <div class="caption">The sales goal covers all expenses, plus the year's loan principal and interest.</div>
+            <div class="goal-gap">
+              <span :class="['chip', goal.salesGap >= 0 ? 'good' : 'critical']">{{ goal.salesGap >= 0 ? `✓ Budgeted sales ${fmt(goal.salesGap)} above needed` : `▲ Budgeted sales ${fmt(-goal.salesGap)} short` }}</span>
+            </div>
           </div>
         </div>
         <div v-if="outlook" class="outlook">
@@ -777,20 +790,22 @@ async function submitPlan() {
 
 <style scoped>
 .goal-table { width: 100%; max-width: 640px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.goal-table th, .goal-table td { padding: 10px 0 10px 16px; text-align: right; vertical-align: baseline; white-space: nowrap; }
-.goal-table tr > :first-child { padding-left: 0; text-align: left; }
-.goal-table thead th { padding-top: 0; padding-bottom: 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
-.goal-table tbody th { font-size: 14px; font-weight: 600; color: var(--ink-2); }
-.goal-table tbody td { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
-.goal-table tbody .goal-line th { color: var(--ink); }
-.goal-table tbody .goal-line td { font-weight: 700; }
+.goal-table th, .goal-table td { padding: 7px 0 7px 16px; text-align: right; vertical-align: baseline; white-space: nowrap; }
+.goal-table tr > :first-child { padding-left: 0; text-align: left; white-space: normal; }
+.goal-table thead th { padding-top: 0; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.goal-table tbody th { font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.goal-table tbody td { font-size: 16px; font-weight: 500; color: var(--ink); }
+.goal-table tbody .goal-sales th, .goal-table tbody .goal-total th { font-weight: 700; color: var(--ink); }
+.goal-table tbody .goal-sales td, .goal-table tbody .goal-total td { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .goal-table tbody tr + tr > * { border-top: 1px solid var(--hair); }
-.goal-table .chip { letter-spacing: 0; }
+.goal-table tbody .goal-total > * { border-top: 2px solid var(--ink-3); }
+.goal-gap { margin-top: 10px; }
+.goal-gap .chip { white-space: normal; }
 @media (max-width: 560px) {
-  .goal-table th, .goal-table td { padding-left: 6px; }
+  .goal-table th, .goal-table td { padding-left: 8px; }
   .goal-table tbody th { font-size: 13px; }
-  .goal-table tbody td { font-size: 17px; }
-  .goal-table .chip { font-size: 10px; padding-inline: 5px; gap: 3px; }
+  .goal-table tbody td { font-size: 14px; }
+  .goal-table tbody .goal-sales td, .goal-table tbody .goal-total td { font-size: 16px; }
 }
 .outlook { margin: 18px 0 4px; }
 .outlook .section-head { margin-bottom: 14px; }
