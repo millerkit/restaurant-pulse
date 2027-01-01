@@ -502,6 +502,7 @@ back the pre-opening reclasses, subtracts the SBA principal paid directly throug
 **Sales goal (2027-01-01, Kit)**: Year-End Projection is one card for the open year: the sales needed to cover all expenses and loan payments,
 beside the sales the year is on track for (`app/utils/salesGoal.ts`, also the Budget Total tab's "Sales needed" row). Profit needed from 2027 =
 the year's scheduled loan payments − 7020 interest − depreciation (not the weekly transfer plan). Cash still to transfer is on the reserve card. A finished year keeps its result cards.
+The Budget Total tab also shows three tiles (current and next year): profit needed, budgeted profit and the gap, each as a monthly and weekly average.
 
 Two cards (simplified 2026-11-12): **Budget** (real actuals for closed months, budget for this month and later, which
 already follows the live forecast) and **Latest forecast** (same, but this month's revenue from the night-by-night

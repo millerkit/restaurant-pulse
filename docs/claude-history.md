@@ -7905,3 +7905,5 @@ other full-year profit at the $5,000/week plan). Both were replaced, for the ope
 follows scheduled loan payments (`cashflow.get.ts`), and the Budget Total tab uses the same figure and function (it used principal alone, which
 missed the Miller interest accrued but not paid). "Cash still needed" was already on the reserve card as "Still to transfer". Checked locally,
 where 2027 costs are mostly unbudgeted, so the local amounts are not meaningful; not yet checked against production figures.
+
+2027-01-01, later: added the monthly and weekly loan-goal tiles to the Budget Total tab (Kit: numbers to keep in mind while budgeting). Kept off Summary, which staff see and which has its own weekly sales goal.

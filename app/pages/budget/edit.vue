@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { salesGoal } from '~/utils/salesGoal'
+import { currentYear } from '#shared/utils/business-year'
 import site from '~/config/site.json'
 import { CATEGORIES, CATEGORY_DIRECTION, CATEGORY_LABEL, MONTH_NAMES, type BudgetAccount, type Category, type MonthData, countPaydays, currentAsOfDay, currentAsOfMonth, daysInMonth, hybridYearExpectedToDate, hybridYearTotals, hybridYearTotalsPastActual, isMonthClosed, isMonthCurrent, monthCategoryBudget, monthsElapsedInYear, netIncome, paceStatus, tintRowClass, tintRowStyle, useActualsYear, useBudgetYear, useBudgetYearSelection, varianceTint } from '~/composables/useBudgetData'
 import type { NightlyProjectionSummary } from '~/utils/revenueProjection'
@@ -849,6 +850,19 @@ const yearDisplayNetIncome = computed(() => netIncome(yearDisplayTotals.value))
 // Sales needed to cover every expense and the loan payments (shared with Cash & Loans).
 const requiredRevenue = computed(() => salesGoal(yearDisplayTotals.value, loanPrincipal.value.neededNetIncome))
 
+// Total tab tiles: the loan goal as a monthly and weekly average, beside this budget's profit.
+const loanGoalTiles = computed(() => {
+  const needed = loanPrincipal.value.neededNetIncome
+  if (YEAR < currentYear() || loanPrincipal.value.total <= 0) return null
+  const budgeted = yearDisplayNetIncome.value
+  const gap = budgeted - needed
+  const tile = (label: string, year: number) => ({ label, month: year / 12, week: year / 52 })
+  return {
+    met: gap >= 0,
+    tiles: [tile('Profit needed for the loans', needed), tile('Budgeted profit', budgeted), tile(gap >= 0 ? 'Above the goal' : 'Short of the goal', Math.abs(gap))]
+  }
+})
+
 const yearLivePaceCards = computed(() => (['revenue', 'cogs', 'labor', 'opex'] as const).map(cat => {
   const actual = realYearCategoryTotal(cat)
   const budget = yearHybridTotals.value[cat]
@@ -1196,6 +1210,14 @@ function exportForQuickBooks() {
         </div>
         <div v-if="actionStatus === 'done'" class="chip good">{{ actionMessage }}</div>
         <div v-if="actionStatus === 'error'" class="chip warning">{{ actionMessage }}</div>
+
+        <div v-if="viewingAnnualTotal && loanGoalTiles" class="stats loan-goal">
+          <div v-for="(t, i) in loanGoalTiles.tiles" :key="t.label" :class="['stat', i === 2 && (loanGoalTiles.met ? 'good' : 'concern')]">
+            <div class="stat-label">{{ t.label }}</div>
+            <div class="stat-value"><span v-if="i === 2" class="stat-mark">{{ loanGoalTiles.met ? '✓' : '▲' }}</span>{{ i === 1 ? formatNetIncome(t.month) : `$${Math.round(t.month).toLocaleString()}` }}</div>
+            <div class="stat-note">a month · {{ i === 1 ? formatNetIncome(t.week) : `$${Math.round(t.week).toLocaleString()}` }} a week</div>
+          </div>
+        </div>
 
         <div class="pl-table-card">
           <div class="section-head table-head">
@@ -1807,4 +1829,5 @@ table.edit-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
   .month-tabs { overflow-x: auto; }
   .month-tab { padding: 7px 11px; }
 }
+.stats.loan-goal { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
 </style>
