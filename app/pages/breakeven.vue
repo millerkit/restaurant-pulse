@@ -39,7 +39,7 @@ type Breakeven = {
 const route = useRoute()
 const router = useRouter()
 // Year: the same 2026/2027 toggle as Budget / Sales Plan / Staffing Plan (shared, remounts the page).
-const { year: selYear } = useBudgetYearSelection()
+const { planningYear: selYear } = useBudgetYearSelection()
 // Month: ?month= in the URL; left out, the API picks the first open month (this month, or January).
 const selMonth = ref<number | null>(Number(route.query.month) || null)
 // Payroll: an average payroll month by default (wages restated to the year's paychecks ÷ 12), or
@@ -141,7 +141,7 @@ const expectedLabel = computed(() => data.value?.coversSource === 'forecast' ? '
     <div v-if="error" class="drill-card"><span class="chip critical">Couldn't load breakeven</span> <span class="quiet-note">{{ error.message }}</span></div>
     <div v-else-if="pending && !data" class="state-note">Loading…</div>
     <template v-else-if="data">
-      <BudgetYearToggle />
+      <BudgetYearToggle planning-only />
       <div class="month-tabs" role="tablist" aria-label="Month">
         <button
           v-for="(name, i) in MONTH_NAMES" :key="name"

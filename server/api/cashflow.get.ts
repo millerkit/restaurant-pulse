@@ -1,5 +1,6 @@
 import { ensureForecastsFresh } from '../utils/capacity-forecast'
 import { countPaydays, paydaysInMonth } from '#shared/utils/labor-model'
+import { businessToday, currentYear, firstOpenMonth } from '#shared/utils/business-year'
 import { GIFT_CARD_TRACKING_START } from '../utils/qbo-gift-card-sync'
 import { estimateDecemberGiftCards, type DecemberGiftCardEstimate, type GiftCardDay } from '../utils/gift-card-estimate'
 // Backs the Cash Flow tab (see CLAUDE.md's Debt Service / Cash Flow tab
@@ -144,6 +145,27 @@ function rowsNotYetWithdrawn(rows: LoanRow[], transfersToDate: ReserveTransferRo
   return rows.filter(r => !settled.has(r))
 }
 
+// Which reserve register rows are loan payments going out, as opposed to money moved in or taken back out.
+// A withdrawal counts as one when it equals a reserve-funded payment (one schedule row, one lender's rows on
+// a date, or a whole date's payments in one go) due within 10 days either side, or marked paid that day.
+function loanPaymentTransferIds(rows: LoanRow[], transfers: ReserveTransferRow[]): Set<number> {
+  const dayMs = 86_400_000
+  const candidates: { date: string, amount: number }[] = []
+  const sums = new Map<string, number>()
+  for (const r of rows) {
+    for (const date of new Set([r.payment_date, r.withdrawn_on ?? r.payment_date])) candidates.push({ date, amount: r.total_payment })
+    for (const k of [`${r.payment_date}|${r.loan_key}`, `${r.payment_date}|`]) sums.set(k, (sums.get(k) ?? 0) + r.total_payment)
+  }
+  for (const [k, amount] of sums) candidates.push({ date: k.slice(0, 10), amount })
+  const ids = new Set<number>()
+  for (const t of transfers) {
+    if (t.amount >= 0) continue
+    const on = Date.parse(`${t.transfer_date}T00:00:00Z`)
+    if (candidates.some(c => Math.abs(c.amount + t.amount) <= 0.01 && Math.abs(Date.parse(`${c.date}T00:00:00Z`) - on) <= PREPAID_WINDOW_DAYS * dayMs)) ids.add(t.id)
+  }
+  return ids
+}
+
 // Next Monday on/after asOfIso (asOfIso itself if it's already a Monday) —
 // used to project a completion date from the current pace, since real
 // transfers land on Mondays (see CLAUDE.md's reserve_transfers note).
@@ -237,7 +259,7 @@ export default defineEventHandler((event) => {
 export function cashflowForYear(year: number) {
   const db = useDb()
   ensureForecastsFresh(db, useRuntimeConfig().qbo?.syncTimeZone)
-  const today = new Date().toISOString().slice(0, 10)
+  const today = businessToday()
   const yearStart = `${year}-01-01`
   const yearEndFull = `${year}-12-31`
   // Free Cash Flow compares actual net income (only ever known through
@@ -248,6 +270,11 @@ export function cashflowForYear(year: number) {
   // Jan–today, understating cash position for months that haven't happened
   // yet.
   const yearEnd = yearEndFull < today ? yearEndFull : today
+  const finished = year < currentYear(today)
+  // From 2027 every loan payment comes out of the reserve for the whole year, so the loans' full cost
+  // (interest and principal) is simply the money moved into the reserve. 2026 paid the SBA directly until
+  // October and keeps its own arithmetic (see freeCashFlow below).
+  const allFromReserve = yearStart >= SBA_VIA_RESERVE_FROM
 
   const allLoanRows = db.prepare('SELECT * FROM loan_schedule ORDER BY payment_date').all() as LoanRow[]
 
@@ -315,17 +342,30 @@ export function cashflowForYear(year: number) {
   const plan = db.prepare('SELECT weekly_amount FROM reserve_plan WHERE id = 1').get() as { weekly_amount: number } | undefined
   // Gift cards sold/redeemed on QBO 2440 since the tracking start (nightly sync). The sync keeps two years
   // of history (for the December estimate); the cushion only sums from GIFT_CARD_TRACKING_START.
-  let giftCards: { startDate: string, throughDate: string, syncedAt: string, sold: number, comped: number, redeemed: number, net: number } | null = null
+  type GiftCardTotals = { startDate: string, throughDate: string, syncedAt: string, sold: number, comped: number, redeemed: number, net: number }
+  let giftCards: GiftCardTotals | null = null
+  // The same since the tracking start whatever the year: Home › Summary's gift card tile.
+  let giftCardsToDate: GiftCardTotals | null = null
   let giftCardDecemberEstimate: DecemberGiftCardEstimate | null = null
   try {
     const gs = db.prepare('SELECT start_date, through_date, synced_at FROM gift_card_sync WHERE id = 1').get() as { start_date: string, through_date: string, synced_at: string } | undefined
     if (gs) {
       // Sold counts only cards that brought in cash: comped cards (given away free, memo on the 4910 line) are
       // left out (2026-12-11, migration 0033).
-      const t = db.prepare('SELECT COALESCE(SUM(sold - comped), 0) AS sold, COALESCE(SUM(comped), 0) AS comped, COALESCE(SUM(redeemed), 0) AS redeemed FROM gift_card_activity WHERE date >= ? AND date <= ?')
-        .get(GIFT_CARD_TRACKING_START, gs.through_date) as { sold: number, comped: number, redeemed: number }
+      const totals = db.prepare('SELECT COALESCE(SUM(sold - comped), 0) AS sold, COALESCE(SUM(comped), 0) AS comped, COALESCE(SUM(redeemed), 0) AS redeemed FROM gift_card_activity WHERE date >= ? AND date <= ?')
       const r2 = (n: number) => Math.round(n * 100) / 100
-      giftCards = { startDate: GIFT_CARD_TRACKING_START, throughDate: gs.through_date, syncedAt: gs.synced_at, sold: r2(t.sold), comped: r2(t.comped), redeemed: r2(t.redeemed), net: r2(t.sold - t.redeemed) }
+      const between = (startDate: string, throughDate: string) => {
+        if (startDate > throughDate) return null
+        const t = totals.get(startDate, throughDate) as { sold: number, comped: number, redeemed: number }
+        return { startDate, throughDate, syncedAt: gs.synced_at, sold: r2(t.sold), comped: r2(t.comped), redeemed: r2(t.redeemed), net: r2(t.sold - t.redeemed) }
+      }
+      giftCardsToDate = between(GIFT_CARD_TRACKING_START, gs.through_date)
+      // This year's cushion counts only this year's cards: a card sold in December and used in January brought
+      // its cash in the year before.
+      giftCards = between(
+        yearStart > GIFT_CARD_TRACKING_START ? yearStart : GIFT_CARD_TRACKING_START,
+        yearEndFull < gs.through_date ? yearEndFull : gs.through_date
+      )
       // Only for the year this page projects, and only once history has synced (null until then).
       if (gs.through_date.startsWith(`${year}-`)) {
         const days = db.prepare('SELECT date, sold - comped AS sold, redeemed FROM gift_card_activity WHERE date >= ? AND date <= ?')
@@ -393,6 +433,9 @@ export function cashflowForYear(year: number) {
       catchUpShortfall = Math.max(0, reserveTarget - projectedBalanceAtCatchUp)
     }
 
+    // The year being funded: next year from December on, else this year (see yearPlan below).
+    const planYear = Number(asOfIso.slice(0, 4)) + (asOfIso.slice(5, 7) === '12' ? 1 : 0)
+
     // ---- Sustaining the year after the catch-up ---------------------
     // The reserve's job doesn't end once the one-time catch-up clears —
     // every reserve-funded loan's ordinary monthly payment keeps drawing
@@ -400,10 +443,11 @@ export function cashflowForYear(year: number) {
     // loan_schedule) — a gap CLAUDE.md's "Not yet done" list flagged
     // ("it doesn't project whether the reserve can keep sustaining Jones &
     // Miller's monthly payments indefinitely afterward"), closed here.
-    // "sustainYear" is catchUpDate's own year + 1, not hardcoded to 2027,
-    // so this stays correct once catchUpDate itself rolls forward.
+    // "sustainYear" is the year after the catch-up, then whichever year the plan card is funding
+    // (this year, or next year from December on), so it keeps rolling forward by itself.
     let sustainability: {
       sustainYear: number
+      catchUpYearOver: boolean
       totalDraws: number
       breakEvenWeeklyRate: number
       recommendedWeeklyRate: number
@@ -423,7 +467,7 @@ export function cashflowForYear(year: number) {
       throughYear: { rate: number, breakEven: number, lowestBalance: number, endBalance: number, endDate: string, weeks: number }
     } | null = null
     if (catchUpDate) {
-      const sustainYear = Number(catchUpDate.slice(0, 4)) + 1
+      const sustainYear = Math.max(Number(catchUpDate.slice(0, 4)) + 1, planYear)
       const sustainStart = `${sustainYear}-01-01`
       const sustainEnd = `${sustainYear}-12-31`
       const sustainRows = reserveDraws.filter(r => r.payment_date >= sustainStart && r.payment_date <= sustainEnd)
@@ -438,7 +482,11 @@ export function cashflowForYear(year: number) {
         ? minStartingBalanceToSustain(sustainStart, sustainEnd, recommendedWeeklyRate, sustainRows)
         : 0
 
-      const yearEnd = `${catchUpDate.slice(0, 4)}-12-31`
+      // Once the catch-up year is over there is no "before the catch-up" left to plan: the figures for it are
+      // null, and on track means today's weekly amount never lets the reserve go below zero in sustainYear.
+      const catchUpYearEnd = `${catchUpDate.slice(0, 4)}-12-31`
+      const catchUpYearOver = catchUpYearEnd < asOfIso
+      const yearEnd = catchUpYearOver ? sustainEnd : catchUpYearEnd
       let projectedYearEndBalance: number | null = null
       let lowestBalanceBeforeYearEnd: number | null = null
       let suggestedRemainderOfYearRate: number | null = null
@@ -465,8 +513,8 @@ export function cashflowForYear(year: number) {
       // Independent of the declared plan: the least this year still needs,
       // given the real balance — also backs the Year-End Projection's
       // "cash still needed" card, which must fall as extra is transferred.
-      suggestedRemainderOfYearRate = minWeeklyRateToReachTarget(saved, asOfIso, yearEnd, bufferNeededForRecommendedRate, reserveDraws)
-      const surplusVsNeeded = projectedYearEndBalance !== null ? projectedYearEndBalance - bufferNeededForRecommendedRate : null
+      if (!catchUpYearOver) suggestedRemainderOfYearRate = minWeeklyRateToReachTarget(saved, asOfIso, yearEnd, bufferNeededForRecommendedRate, reserveDraws)
+      const surplusVsNeeded = projectedYearEndBalance !== null ? projectedYearEndBalance - (catchUpYearOver ? 0 : bufferNeededForRecommendedRate) : null
       const operatingCashFreedPerWeek = currentWeeklyAmount !== null && suggestedRemainderOfYearRate !== null
         ? currentWeeklyAmount - suggestedRemainderOfYearRate
         : null
@@ -497,6 +545,7 @@ export function cashflowForYear(year: number) {
 
       sustainability = {
         sustainYear,
+        catchUpYearOver,
         totalDraws,
         breakEvenWeeklyRate,
         recommendedWeeklyRate,
@@ -509,7 +558,7 @@ export function cashflowForYear(year: number) {
         operatingCashFreedPerWeek,
         operatingCashFreedTotal: operatingCashFreedPerWeek !== null ? operatingCashFreedPerWeek * remainderOfYearWeeks : null,
         remainderOfYearWeeks,
-        minimumRemainingDeposits: minimumTotalDeposits,
+        minimumRemainingDeposits: catchUpYearOver ? null : minimumTotalDeposits,
         minimumDepositsBeforeCatchUp,
         yearEndBufferNeeded: minimumTotalDeposits - minimumDepositsBeforeCatchUp,
         weeksBeforeCatchUp,
@@ -526,7 +575,6 @@ export function cashflowForYear(year: number) {
 
     // ---- The year being funded (next year from December on, else this year; 2026-12-21) ----------
     // The reserve is a revolving balance, so the card frames it by the year's payments, not one savings target.
-    const planYear = Number(asOfIso.slice(0, 4)) + (asOfIso.slice(5, 7) === '12' ? 1 : 0)
     const planStart = `${planYear}-01-01`
     const planEnd = `${planYear}-12-31`
     const r2c = (n: number) => Math.round(n * 100) / 100
@@ -576,6 +624,13 @@ export function cashflowForYear(year: number) {
   function reserveTransferredInRange(startIso: string, endIso: string) {
     return allTransfers
       .filter(t => t.transfer_date >= startIso && t.transfer_date <= endIso)
+      .reduce((s, t) => s + t.amount, 0)
+  }
+  // Money moved into the reserve, leaving out the loan payments it then makes (the net figure above nets them off).
+  const loanPaymentIds = loanPaymentTransferIds(reserveFundedRows, allTransfers)
+  function movedToReserveInRange(startIso: string, endIso: string) {
+    return allTransfers
+      .filter(t => t.transfer_date >= startIso && t.transfer_date <= endIso && !loanPaymentIds.has(t.id))
       .reduce((s, t) => s + t.amount, 0)
   }
 
@@ -653,15 +708,37 @@ export function cashflowForYear(year: number) {
   // full for display elsewhere (thisYear.debtService below, and
   // fullYearReserveFunded further down — both informational totals) — only
   // this subtraction is scoped to SBA.
+  // Net Income plus the loan interest inside it that the reserve paid (not operating cash), less everything
+  // moved into the reserve (its loan payments not netted off). Same arithmetic as the Cash Runway.
+  // From 2027 (allFromReserve) that is all of 7020. In 2026 operating cash paid the SBA until October, so only
+  // the reserve-funded rows' interest comes back, and money moved in = the reserve's net growth plus the
+  // payments the schedule says it made (2026 restated 2027-01-01, see docs/claude-history.md). Two amounts make
+  // the interest the reserve paid in 2026 differ from what 2026's profit carries for those loans:
+  //   -10,491.67  catch-up interest on the 7 investor notes already expensed in Jun-Dec 2025 (accruals to 2352)
+  //      +911.46  Miller's Nov and Dec 2026 interest, expensed but deferred, so no cash went out (2 x 455.73)
+  const RESERVE_INTEREST_TIMING_2026 = -10491.67 + 911.46
+  function movedIntoReserve(startIso: string, endIso: string) {
+    if (allFromReserve) return movedToReserveInRange(startIso, endIso)
+    const paidOut = reserveFundedRows
+      .filter(r => { const d = r.withdrawn_on ?? r.payment_date; return d >= startIso && d <= endIso })
+      .reduce((s, r) => s + r.total_payment, 0)
+    return reserveTransferredInRange(startIso, endIso) + paidOut
+  }
   function freeCashFlow(startIso: string, endIso: string, rows: LoanRow[]) {
     const actuals = actualsFor(startIso, endIso)
-    const reserveTransfers = reserveTransferredInRange(startIso, endIso)
+    const reserveTransfers = movedIntoReserve(startIso, endIso)
     const direct = summarizeDebtService(rows.filter(r => !isReserveFunded(r)))
     const reserveFunded = summarizeDebtService(rows.filter(isReserveFunded))
-    const freeCashFlow = actuals.netIncome + actuals.depreciation + actuals.preOpeningNonCashAddBack - direct.principal - direct.catchUpInterest - reserveTransfers
+    const reserveInterest = allFromReserve
+      ? actuals.actualLoanInterest
+      : reserveFunded.interest + reserveFunded.catchUpInterest + RESERVE_INTEREST_TIMING_2026
+    const freeCashFlow = actuals.netIncome + actuals.depreciation + actuals.preOpeningNonCashAddBack
+      + reserveInterest
+      - direct.principal - direct.catchUpInterest - reserveTransfers
     return {
       ...actuals,
       reserveTransfers,
+      reserveInterest,
       principal: direct.principal,
       catchUpInterest: direct.catchUpInterest,
       reserveFundedPrincipal: reserveFunded.principal,
@@ -686,7 +763,9 @@ export function cashflowForYear(year: number) {
     FROM budget_targets bt JOIN accounts a ON a.id = bt.account_id
     WHERE a.name = 'Depreciation' AND a.is_active = 1 AND bt.year = ?
   `).get(year) as { total: number | null }
-  const budgetedDepreciationForYear = depBudgetRow.total ?? 0
+  const thisYearFreeCashFlow = freeCashFlow(yearStart, yearEnd, yearRows)
+  // A finished year uses what was actually posted, so the coverage ratio and cash left after loans tie to the books.
+  const budgetedDepreciationForYear = finished ? thisYearFreeCashFlow.depreciation : depBudgetRow.total ?? 0
 
   // Projected full-year loan interest expense (account 7020), for the
   // covenant's EBITDA add-back. Built month by month the same way the
@@ -698,11 +777,7 @@ export function cashflowForYear(year: number) {
   // (until 2026-10-19 the add-back was loan_schedule regular interest for the
   // scoped loans only, $21.5K, which left out the catch-up interest and any
   // other loan interest posted to 7020, roughly $80K for 2026 in total).
-  const nowParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: 'numeric' })
-    .formatToParts(new Date())
-  const nowYear = Number(nowParts.find(p => p.type === 'year')!.value)
-  const nowMonth = Number(nowParts.find(p => p.type === 'month')!.value)
-  const asOfMonth = year < nowYear ? 13 : year > nowYear ? 1 : nowMonth
+  const asOfMonth = firstOpenMonth(year, today)
   const interestActualByMonth = new Map((db.prepare(`
     SELECT CAST(strftime('%m', dli.date) AS INTEGER) AS month, SUM(dli.amount) AS total
     FROM daily_line_items dli JOIN accounts a ON a.id = dli.account_id
@@ -730,8 +805,7 @@ export function cashflowForYear(year: number) {
   // (through today) plus every remaining Monday through Dec 31 at the
   // currently-declared weekly plan — same fallback reserveProgress() uses
   // (last real positive transfer) if no plan has ever been declared.
-  const transfersInYearToDate = allTransfers.filter(t => t.transfer_date >= yearStart && t.transfer_date <= today)
-  const savedInYearToDate = transfersInYearToDate.reduce((s, t) => s + t.amount, 0)
+  const savedInYearToDate = movedIntoReserve(yearStart, yearEnd)
   const lastPositiveTransfer = [...allTransfers].reverse().find(t => t.amount > 0)
   const currentWeeklyAmountForProjection = plan?.weekly_amount ?? lastPositiveTransfer?.amount ?? 0
   let remainingMondaysInYear = 0
@@ -751,7 +825,6 @@ export function cashflowForYear(year: number) {
   // is already netted into Net Income and so doesn't need a separate check.
   const fullYearDirect = summarizeDebtService(fullYearRows.filter(r => !isReserveFunded(r)))
   const fullYearReserveFunded = summarizeDebtService(fullYearRows.filter(isReserveFunded))
-  const thisYearFreeCashFlow = freeCashFlow(yearStart, yearEnd, yearRows)
 
   // Cash the loans take that never appears on the P&L (principal and
   // catch-up interest paid directly, plus every reserve transfer) — a cash
@@ -772,9 +845,16 @@ export function cashflowForYear(year: number) {
   const plannedRemainingTransfers = remainingMondaysInYear * currentWeeklyAmountForProjection
   const reserveState = reserveProgress(today)
   const minimumRemainingDeposits = reserveState.sustainability?.minimumRemainingDeposits ?? null
-  const remainingTransfers = minimumRemainingDeposits ?? plannedRemainingTransfers
+  // Once the catch-up year is over: this year's payments still to leave the reserve, less what is in it.
+  const reservePaymentsLeft = rowsNotYetWithdrawn(reserveFundedRows, allTransfers.filter(t => t.transfer_date <= today))
+    .filter(r => r.payment_date >= yearStart && r.payment_date <= yearEndFull)
+    .reduce((s, r) => s + r.total_payment, 0)
+  const remainingTransfers = finished ? 0 : minimumRemainingDeposits ?? Math.max(0, reservePaymentsLeft - reserveState.saved)
   const remainingLoanCashNeededForYear = sbaRemaining.principal + sbaRemaining.catchUpInterest + remainingTransfers
-  const breakevenNetIncomeForYear = loanCashNeededForYear - budgetedDepreciationForYear - thisYearFreeCashFlow.preOpeningNonCashAddBack
+  // The transfers cover interest too, and interest is already inside Net Income, so the reserve's share comes off here.
+  const breakevenNetIncomeForYear = loanCashNeededForYear
+    - (allFromReserve ? loanInterestExpenseForYear : fullYearReserveFunded.interest + fullYearReserveFunded.catchUpInterest + RESERVE_INTEREST_TIMING_2026)
+    - budgetedDepreciationForYear - thisYearFreeCashFlow.preOpeningNonCashAddBack
 
   // ---- Eastern Bank DSCR covenant (informational only — see CLAUDE.md's
   // "Debt Service Coverage Ratio covenant tracking" section) ---------------
@@ -879,6 +959,8 @@ export function cashflowForYear(year: number) {
 
   return {
     year,
+    finished,
+    allFromReserve,
     thisYear: {
       debtService: yearDebtService,
       freeCashFlow: thisYearFreeCashFlow
@@ -895,6 +977,7 @@ export function cashflowForYear(year: number) {
       remainingLoanCashNeeded: remainingLoanCashNeededForYear,
       remainingSbaPrincipal: sbaRemaining.principal + sbaRemaining.catchUpInterest,
       remainingTransfers,
+      reservePaymentsLeft,
       remainingTransferCount: reserveState.sustainability?.remainderOfYearWeeks ?? remainingMondaysInYear,
       minimumWeeklyTransfer: reserveState.sustainability && reserveState.sustainability.weeksBeforeCatchUp > 0
         ? reserveState.sustainability.minimumDepositsBeforeCatchUp / reserveState.sustainability.weeksBeforeCatchUp
@@ -910,12 +993,9 @@ export function cashflowForYear(year: number) {
       // never part of breakeven, Net Income, FCF or the covenant.
       giftCardCushion: giftCards?.net ?? 0,
       giftCards,
+      giftCardsToDate,
       // December gift card sales still expected (estimate; null outside Nov 1 - Dec 30 or without history).
-      giftCardDecemberEstimate,
-      // Weekly loan-reserve funding rate the cushion's runway is measured against.
-      giftCardWeeklyRate: reserveState.sustainability && reserveState.sustainability.weeksBeforeCatchUp > 0
-        ? reserveState.sustainability.minimumDepositsBeforeCatchUp / reserveState.sustainability.weeksBeforeCatchUp
-        : (currentWeeklyAmountForProjection > 0 ? currentWeeklyAmountForProjection : null)
+      giftCardDecemberEstimate
     },
     covenant,
     covenantScoped,

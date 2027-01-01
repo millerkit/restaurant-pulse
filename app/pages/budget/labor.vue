@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
 import type { Category } from '~/composables/useBudgetData'
-import { BUDGET_YEARS, MONTH_NAMES, countPaydays, currentAsOfDay, currentAsOfMonth, paydaysInMonth, hybridYearTotals, monthCategoryBudget, useActualsYear, useBudgetYear, useBudgetYearSelection } from '~/composables/useBudgetData'
+import { MONTH_NAMES, budgetYears, countPaydays, currentAsOfDay, currentAsOfMonth, paydaysInMonth, hybridYearTotals, monthCategoryBudget, useActualsYear, useBudgetYear, useBudgetYearSelection } from '~/composables/useBudgetData'
 import { FUTA_WAGE_BASE, SEASONALITY_CAP_PCT, createLaborModel, sutaMaWageBase } from '~/utils/laborModel'
 import type { GroupKey, LaborAccount as ModelAccount, LaborSlot as Slot, LaborTaxRates as TaxRates, PayType, RoleClass } from '~/utils/laborModel'
 
@@ -18,9 +18,9 @@ type ToastEmployee = { guid: string, name: string, deleted: boolean }
 
 useHead({ title: `${site.restaurantName} — Staffing Plan` })
 
-// The year this tab is modeling (2026 or 2027 — see BudgetYearToggle). For a year that hasn't
+// The year this tab is modeling (this year, or next year from October 1 — see BudgetYearToggle). For a year that hasn't
 // started, asOfMonth is 1 and nothing is "closed", so all 12 months are modeled and saved.
-const { year: selectedYear } = useBudgetYearSelection()
+const { planningYear: selectedYear } = useBudgetYearSelection()
 const YEAR = selectedYear.value
 const asOfMonth = currentAsOfMonth(YEAR)
 const asOfDay = currentAsOfDay(YEAR)
@@ -242,7 +242,7 @@ const {
 
 // Saving the current year also re-prices the NEXT budget year's 12 months (done on the server, with
 // each person's pay for that year); only used for the save message.
-const flowsToNextYear = BUDGET_YEARS.includes(YEAR + 1)
+const flowsToNextYear = budgetYears().includes(YEAR + 1)
 
 // One global on/off switch rather than a per-role checkbox — added after the user said
 // they expect to scale every hourly role the same way, making a per-role toggle just
@@ -708,7 +708,7 @@ async function save() {
       page-name="Staffing Plan"
       :description="`Edit rates, hours, and salaries — the monthly budget is computed from payroll frequency and forecast covers · ${YEAR}`"
     />
-    <BudgetYearToggle :confirm-leave="confirmLeave" />
+    <BudgetYearToggle planning-only :confirm-leave="confirmLeave" />
 
     <div v-if="loadError" class="drill-card">
       <span class="chip critical">Couldn't load labor data</span>
@@ -718,7 +718,7 @@ async function save() {
 
     <template v-else>
       <div class="scope-row">
-        <span class="quiet-note"><template v-if="savedMonths.length">Saving applies to <strong>{{ savedMonthsLabel }} {{ YEAR }}</strong></template><template v-else>Saving changes no {{ YEAR }} months</template><template v-if="asOfDay > 0"> — {{ MONTH_NAMES[asOfMonth - 1] }}'s plan froze on the 1st and earlier months stay as budgeted, so removing someone who left mid-month is safe.</template><template v-else> — every month of the year.</template><template v-if="flowsToNextYear"> Saving also re-prices all of {{ YEAR + 1 }} from these same inputs (staff assumed unchanged). Revisit before 2027: Business Manager's reduced salary, the reduced SUTA rate, and any raises.</template></span>
+        <span class="quiet-note"><template v-if="savedMonths.length">Saving applies to <strong>{{ savedMonthsLabel }} {{ YEAR }}</strong></template><template v-else>Saving changes no {{ YEAR }} months</template><template v-if="asOfDay > 0"> — {{ MONTH_NAMES[asOfMonth - 1] }}'s plan froze on the 1st and earlier months stay as budgeted, so removing someone who left mid-month is safe.</template><template v-else> — every month of the year.</template><template v-if="flowsToNextYear"> Saving also re-prices all of {{ YEAR + 1 }} from these same inputs (staff assumed unchanged). Revisit before {{ YEAR + 1 }}: any reduced salary, the SUTA rate, and any raises.</template></span>
         <span v-if="hasUnsavedChanges" class="chip warning">Unsaved changes</span>
         <button class="action-btn primary" :disabled="saveStatus === 'saving'" @click="save">Save</button>
       </div>

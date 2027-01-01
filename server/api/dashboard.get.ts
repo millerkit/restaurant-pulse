@@ -35,7 +35,8 @@ export default defineEventHandler((event) => {
   const db = useDb()
   ensureForecastsFresh(db, useRuntimeConfig().qbo?.syncTimeZone)
 
-  const { date: syncedThrough } = db.prepare('SELECT MAX(date) AS date FROM daily_line_items').get() as { date: string | null }
+  // ?year= shows a finished year through its Dec 31 (server/utils/synced-as-of.ts).
+  const syncedThrough = syncedAsOf(db, getQuery(event).year)
   // Dev only: ?asOf=YYYY-MM-DD treats that day as the last synced night (local data is often weeks behind).
   const devAsOf = import.meta.dev ? String(getQuery(event).asOf ?? '') : ''
   const asOfDate = syncedThrough && /^\d{4}-\d{2}-\d{2}$/.test(devAsOf) ? devAsOf : syncedThrough

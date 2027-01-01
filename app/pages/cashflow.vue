@@ -1,20 +1,26 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
-import { YEAR, useBudgetYear, useActualsYear, hybridYearTotalsPastActual, monthCategoryBudget, netIncome, currentAsOfMonth } from '~/composables/useBudgetData'
+import { useBudgetYear, useActualsYear, hybridYearTotalsPastActual, monthCategoryBudget, netIncome, currentAsOfMonth, firstOpenMonth } from '~/composables/useBudgetData'
+import { businessToday } from '#shared/utils/business-year'
 import { yearOutlook } from '~/utils/yearOutlook'
 import { projectMonthRevenue, type NightlyProjectionSummary } from '~/utils/revenueProjection'
 
 useHead({ title: `${site.restaurantName} — Cash & Loans` })
 
+// This year, or a finished one picked with the year switch (?year=2026). A finished year shows its result and
+// its coverage ratio; the reserve plan, runway and upcoming payments are about now, so they stay on this year.
+const { year: YEAR, isPast: finished, isClosing } = useResultsYear()
+
 type Payment = { loanKey: string, lender: string, date: string, type: 'catch_up' | 'regular', interest: number, principal: number, total: number }
 type PeriodFigures = {
   debtService: { principal: number, interest: number, catchUpInterest: number, totalCashOut: number, payments: Payment[] }
-  freeCashFlow: { hasData: boolean, netIncome: number, depreciation: number, actualLoanInterest: number, preOpeningNonCashAddBack: number, nonCashAdjustments: { label: string, amount: number }[], reserveTransfers: number, principal: number, catchUpInterest: number, reserveFundedPrincipal: number, reserveFundedCatchUpInterest: number, freeCashFlow: number, totals: Record<string, number> }
+  freeCashFlow: { hasData: boolean, netIncome: number, depreciation: number, actualLoanInterest: number, preOpeningNonCashAddBack: number, nonCashAdjustments: { label: string, amount: number }[], reserveTransfers: number, reserveInterest: number, principal: number, catchUpInterest: number, reserveFundedPrincipal: number, reserveFundedCatchUpInterest: number, freeCashFlow: number, totals: Record<string, number> }
 }
 type ReserveTransfer = { id: number, date: string, amount: number, note: string | null, balance: number, source?: 'manual' | 'bank' }
 type ReservePlan = { year: number, need: number, banked: number, stillToTransfer: number, weeks: number, avgWeeklyNeeded: number | null, nextPayment: { date: string, total: number, lenders: string[] } | null }
 type ReserveSustainability = {
   sustainYear: number
+  catchUpYearOver: boolean
   totalDraws: number
   breakEvenWeeklyRate: number
   recommendedWeeklyRate: number
@@ -28,7 +34,7 @@ type ReserveSustainability = {
   operatingCashFreedTotal: number | null
   throughYear: { rate: number, breakEven: number, lowestBalance: number, endBalance: number, endDate: string, weeks: number }
 }
-type YearProjection = { principal: number, catchUpInterest: number, reserveFundedPrincipal: number, reserveFundedCatchUpInterest: number, depreciation: number, reserveTransfers: number, preOpeningNonCashAddBack: number, loanCashNeeded: number, remainingLoanCashNeeded: number, remainingSbaPrincipal: number, remainingTransfers: number, remainingTransferCount: number, minimumWeeklyTransfer: number | null, minimumDepositsBeforeCatchUp: number | null, yearEndBufferNeeded: number | null, weeksBeforeCatchUp: number | null, plannedRemainingTransfers: number, weeklyTransferAmount: number, breakevenNetIncome: number, giftCardCushion: number, giftCardWeeklyRate: number | null, giftCards: GiftCards | null, giftCardDecemberEstimate?: GiftCardDecemberEstimate | null }
+type YearProjection = { principal: number, catchUpInterest: number, reserveFundedPrincipal: number, reserveFundedCatchUpInterest: number, depreciation: number, reserveTransfers: number, preOpeningNonCashAddBack: number, loanCashNeeded: number, remainingLoanCashNeeded: number, remainingSbaPrincipal: number, remainingTransfers: number, remainingTransferCount: number, minimumWeeklyTransfer: number | null, minimumDepositsBeforeCatchUp: number | null, yearEndBufferNeeded: number | null, weeksBeforeCatchUp: number | null, plannedRemainingTransfers: number, reservePaymentsLeft: number, weeklyTransferAmount: number, breakevenNetIncome: number, giftCardCushion: number, giftCards: GiftCards | null, giftCardDecemberEstimate?: GiftCardDecemberEstimate | null }
 type GiftCards = { startDate: string, throughDate: string, syncedAt: string, sold: number, comped: number, redeemed: number, net: number }
 // server/utils/gift-card-estimate.ts
 type GiftCardDecemberEstimate = { year: number, windowStart: string, windowEnd: string, soldThisYear: number, soldLastYear: number, growth: number, growthClamped: boolean, growthEstimate: number, paceEstimate: number | null, lastYearShare: number | null, paceWeight: number, lastDecemberSold: number, decemberBeforeSold: number | null, estimatedSold: number, estimatedRedeemed: number, decemberSoldSoFar: number, decemberRedeemedSoFar: number, decemberDaysLeft: number, remainingSold: number, remainingRedeemed: number, remainingNet: number, lowRemainingNet: number }
@@ -42,6 +48,8 @@ type Covenant = {
 }
 type CashFlowResponse = {
   year: number
+  // From 2027 every loan is paid from the reserve, so cash left after loans is a two-step sum.
+  allFromReserve: boolean
   thisYear: PeriodFigures
   yearProjection: YearProjection
   covenant: Covenant
@@ -79,14 +87,14 @@ onMounted(load)
 // tab. Deliberately NOT hybridYearTotals (the budget-first version Budget
 // Pace's year view and this page's own debt-service targets still use) —
 // this is a "what will actually happen" projection, not a pacing target.
-const { monthlyData: budgetMonthlyData } = useBudgetYear()
-const { monthlyActuals } = useActualsYear()
+const { monthlyData: budgetMonthlyData } = useBudgetYear(YEAR)
+const { monthlyActuals } = useActualsYear(YEAR)
 const baselineYearTotals = computed(() => {
   if (!budgetMonthlyData.value.length) return null
   return hybridYearTotalsPastActual(
     (m, cat) => monthCategoryBudget(budgetMonthlyData.value[m - 1], cat),
     monthlyActuals.value,
-    currentAsOfMonth()
+    firstOpenMonth(YEAR)
   )
 })
 const projectedNetIncomeForYear = computed<number | null>(() => baselineYearTotals.value ? netIncome(baselineYearTotals.value) : null)
@@ -99,8 +107,9 @@ const projectedNetIncomeForYear = computed<number | null>(() => baselineYearTota
 const outlookNightly = ref<NightlyProjectionSummary | null>(null)
 const outlookMonthActuals = ref<Record<number, number>>({})
 async function loadOutlookInputs() {
+  if (finished) return
   try {
-    const month = currentAsOfMonth()
+    const month = currentAsOfMonth(YEAR)
     const [nightly, actuals] = await Promise.all([
       $fetch<NightlyProjectionSummary>('/api/revenue-projection', { query: { year: YEAR, month } }),
       $fetch<{ accounts: { accountId: number, amount: number }[] }>('/api/budget/actuals-by-account', { query: { year: YEAR, month } })
@@ -117,8 +126,8 @@ async function loadOutlookInputs() {
 onMounted(loadOutlookInputs)
 const outlook = computed(() => {
   const baseline = baselineYearTotals.value
-  if (!baseline) return null
-  const asOfMonth = currentAsOfMonth()
+  if (!baseline || finished) return null
+  const asOfMonth = currentAsOfMonth(YEAR)
   const currentMonthRevenueProjection = projectMonthRevenue(
     budgetMonthlyData.value[asOfMonth - 1]?.accounts ?? [],
     id => outlookMonthActuals.value[id] ?? 0,
@@ -136,20 +145,6 @@ const OUTLOOK_KIND: Record<string, string> = {
   budget: 'If the rest of the year hits budget',
   forecast: 'With this month forecast night by night'
 }
-// TEMPORARY (Kit, 2026-12-08; delete after Dec 31, 2026): the latest forecast as if the Jan 1, 2027
-// paycheck (paid Dec 31) were not in 2026, i.e. the 52-paycheck view, in cash terms. Same
-// one-paycheck labor figure as the covenant's 52-paycheck line.
-const noDec31 = computed(() => {
-  const pc = data.value?.covenantScoped.paychecks
-  const fc = outlook.value?.scenarios.find(s => s.key === 'forecast')
-  if (!pc || pc.extra <= 0 || !fc || !data.value) return null
-  const yp = data.value.yearProjection
-  const netIncome = fc.netIncome + pc.extraLabor
-  const cash = netIncome - yp.breakevenNetIncome
-  const withGift = cash + (yp.giftCards ? yp.giftCardCushion : 0)
-  const withDec = withGift + (decEstimate.value?.remainingNet ?? 0)
-  return { paycheck: pc.extraLabor, netIncome, revenue: fc.totals.revenue, cash, withGift, withDec, short: yp.breakevenNetIncome - netIncome }
-})
 const projectedFreeCashFlowForYear = computed<number | null>(() => {
   if (projectedNetIncomeForYear.value === null || !data.value) return null
   return projectedNetIncomeForYear.value - data.value.yearProjection.breakevenNetIncome
@@ -158,12 +153,6 @@ const projectedFreeCashFlowForYear = computed<number | null>(() => {
 // Gift card cash is a pure cushion: shown beside the outlook, never part of
 // the breakeven, Net Income or Free Cash Flow.
 const decEstimate = computed(() => data.value?.yearProjection?.giftCardDecemberEstimate ?? null)
-const giftCardRunwayWeeks = computed<number | null>(() => {
-  const yp = data.value?.yearProjection
-  if (!yp || yp.giftCardCushion <= 0 || !yp.giftCardWeeklyRate) return null
-  return yp.giftCardCushion / yp.giftCardWeeklyRate
-})
-
 // ---- Eastern Bank DSCR covenant (informational only) -------------------
 // EBITDA = projected full-year Net Income (the same actual-for-elapsed-
 // months + budget-for-the-rest projection used above) + the year's loan
@@ -199,7 +188,7 @@ const fcfEarned = computed(() => {
 })
 const fcfTowardLoans = computed(() => {
   const f = data.value?.thisYear.freeCashFlow
-  return f ? f.principal + f.reserveTransfers : 0
+  return f ? f.principal + f.reserveTransfers - f.reserveInterest : 0
 })
 
 function fmtRatio(n: number) {
@@ -217,7 +206,7 @@ function fmtDate(iso: string) {
 const reservePct = computed(() => data.value && data.value.reserve.plan.need > 0 ? Math.min(100, (data.value.reserve.plan.banked / data.value.reserve.plan.need) * 100) : 0)
 
 // ---- Record a transfer -------------------------------------------------
-function todayIso() { return new Date().toISOString().slice(0, 10) }
+const todayIso = () => businessToday()
 const transferForm = ref({ date: todayIso(), amount: null as number | null, note: '', isReversal: false })
 const transferSubmitting = ref(false)
 const transferError = ref<string | null>(null)
@@ -275,7 +264,6 @@ async function deleteTransfer(t: ReserveTransfer) {
   }
 }
 
-// ---- Gift card cash (synced nightly from QBO 2440) ----------------------
 function fmtShort(iso: string) {
   const [y, m, d] = iso.split('-').map(Number) as [number, number, number]
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -319,6 +307,7 @@ async function submitPlan() {
         <div class="sub">Are we covering the loans, principal included?</div>
       </div>
     </header>
+    <ResultsYearToggle closing-note />
 
     <div v-if="loadError" class="drill-card">
       <span class="chip critical">Couldn't load cash flow data</span>
@@ -334,21 +323,30 @@ async function submitPlan() {
         <div class="hero-row">
           <div class="hero-card anchor">
             <div class="hero-top">
-              <span class="period">{{ YEAR }} year-to-date: loans funded vs. cash earned</span>
-              <span :class="['chip', data.thisYear.freeCashFlow.freeCashFlow >= 0 ? 'good' : 'critical']">
+              <span class="period">{{ finished ? `${YEAR}: left after the loans` : `${YEAR} so far: left after the loans` }}</span>
+              <span v-if="data.thisYear.freeCashFlow.hasData" :class="['chip', data.thisYear.freeCashFlow.freeCashFlow >= 0 ? 'good' : 'critical']">
                 {{ data.thisYear.freeCashFlow.freeCashFlow >= 0 ? 'Covered' : 'Short' }}
               </span>
             </div>
             <div class="figure">{{ fmt(data.thisYear.freeCashFlow.freeCashFlow) }}</div>
-            <div class="caption">{{ data.thisYear.freeCashFlow.freeCashFlow >= 0 ? 'The business has earned more cash than has gone toward the loans.' : 'More has gone toward the loans than the business has earned in cash.' }}</div>
-            <div v-if="!data.thisYear.freeCashFlow.hasData" class="caption">No synced actuals for this period yet — Net Income is $0 below.</div>
+            <div v-if="data.thisYear.freeCashFlow.hasData" class="caption">{{ data.thisYear.freeCashFlow.freeCashFlow >= 0 ? 'Profit covered the money put toward the loans, with this much left over.' : 'Profit fell this much short of the money put toward the loans.' }} Gift cards count only when they're used.</div>
+            <div v-else class="caption">Nothing synced from QuickBooks for {{ YEAR }} yet.</div>
           </div>
         </div>
 
+        <!-- 2027 on: every loan is paid from the reserve, so the whole sum fits in one short list. -->
+        <div v-if="data.allFromReserve" class="fcf-breakdown">
+          <div class="fcf-row"><span>Net Income (profit, from QuickBooks)</span><span>{{ fmt(data.thisYear.freeCashFlow.netIncome) }}</span></div>
+          <div v-if="data.thisYear.freeCashFlow.depreciation !== 0" class="fcf-row"><span>+ Depreciation (an expense with no cash paid)</span><span>{{ fmt(data.thisYear.freeCashFlow.depreciation) }}</span></div>
+          <div class="fcf-row"><span>+ Loan interest (already taken out of profit, but the reserve pays it)</span><span>{{ fmt(data.thisYear.freeCashFlow.actualLoanInterest) }}</span></div>
+          <div class="fcf-row"><span>− Moved into the loan reserve (covers principal and interest)</span><span>{{ fmt(-data.thisYear.freeCashFlow.reserveTransfers) }}</span></div>
+          <div class="fcf-row total"><span>{{ data.thisYear.freeCashFlow.freeCashFlow >= 0 ? '= Left after the loans' : '= Short of covering the loans so far' }}</span><span>{{ fmt(data.thisYear.freeCashFlow.freeCashFlow) }}</span></div>
+        </div>
+        <template v-else>
         <div class="fcf-breakdown">
-          <div class="fcf-row"><span>Cash the business earned</span><span>{{ fmt(fcfEarned) }}</span></div>
-          <div class="fcf-row"><span>Put toward loans (SBA + loan reserve)</span><span>{{ fmt(-fcfTowardLoans) }}</span></div>
-          <div class="fcf-row total"><span>{{ data.thisYear.freeCashFlow.freeCashFlow >= 0 ? 'Left over after the loans' : 'Short of covering the loans so far' }}</span><span>{{ fmt(data.thisYear.freeCashFlow.freeCashFlow) }}</span></div>
+          <div class="fcf-row"><span>Profit, with non-cash costs added back</span><span>{{ fmt(fcfEarned) }}</span></div>
+          <div class="fcf-row"><span>Put toward the loans (beyond the interest already in profit)</span><span>{{ fmt(-fcfTowardLoans) }}</span></div>
+          <div class="fcf-row total"><span>{{ data.thisYear.freeCashFlow.freeCashFlow >= 0 ? 'Left after the loans' : 'Short of covering the loans' }}</span><span>{{ fmt(data.thisYear.freeCashFlow.freeCashFlow) }}</span></div>
         </div>
         <details class="fcf-details">
           <summary>Show the math</summary>
@@ -356,11 +354,13 @@ async function submitPlan() {
             <div class="fcf-row"><span>Net Income (from QBO P&amp;L)</span><span>{{ fmt(data.thisYear.freeCashFlow.netIncome) }}</span></div>
             <div v-if="data.thisYear.freeCashFlow.depreciation !== 0" class="fcf-row"><span>+ Depreciation</span><span>{{ fmt(data.thisYear.freeCashFlow.depreciation) }}</span></div>
             <div v-for="adj in data.thisYear.freeCashFlow.nonCashAdjustments.filter(a => a.amount !== 0)" :key="adj.label" class="fcf-row"><span>+ {{ adj.label }} (already paid with loan proceeds)</span><span>{{ fmt(adj.amount) }}</span></div>
-            <div class="fcf-row"><span>= Cash the business earned</span><span>{{ fmt(fcfEarned) }}</span></div>
+            <div class="fcf-row"><span>= Profit, with non-cash costs added back</span><span>{{ fmt(fcfEarned) }}</span></div>
             <div class="fcf-row"><span>− SBA principal paid directly (through Oct 12)</span><span>{{ fmt(-data.thisYear.freeCashFlow.principal) }}</span></div>
-            <div class="fcf-row"><span>− Transfers into the loan reserve</span><span>{{ fmt(-data.thisYear.freeCashFlow.reserveTransfers) }}</span></div>
+            <div class="fcf-row"><span>+ Interest on those loans (already taken out of 2026 profit)</span><span>{{ fmt(data.thisYear.freeCashFlow.reserveInterest) }}</span></div>
+            <div class="fcf-row"><span>− Moved into the loan reserve (covers principal and interest)</span><span>{{ fmt(-data.thisYear.freeCashFlow.reserveTransfers) }}</span></div>
           </div>
         </details>
+        </template>
       </section>
 
       <!-- Year-end projection — how much profit is needed to actually
@@ -369,16 +369,29 @@ async function submitPlan() {
            actuals for already-elapsed months, budget for the rest. -->
       <section v-if="data.yearProjection">
         <div class="section-head">
-          <div class="section-label">Year-End Projection</div>
+          <div class="section-label">{{ finished ? 'Year-End Result' : 'Year-End Projection' }}</div>
           <div class="section-note">{{ YEAR }} full year</div>
         </div>
         <div class="hero-row two-up">
-          <div class="hero-card">
+          <div v-if="finished" class="hero-card anchor">
+            <div class="hero-top">
+              <span class="period">Net Income (profit)</span>
+              <span v-if="projectedNetIncomeForYear !== null" :class="['chip', projectedNetIncomeForYear >= data.yearProjection.breakevenNetIncome ? 'good' : 'critical']">
+                {{ projectedNetIncomeForYear >= data.yearProjection.breakevenNetIncome ? `✓ ${fmt(projectedNetIncomeForYear - data.yearProjection.breakevenNetIncome)} above needed` : `▲ ${fmt(data.yearProjection.breakevenNetIncome - projectedNetIncomeForYear)} short` }}
+              </span>
+            </div>
+            <div class="figure">{{ projectedNetIncomeForYear !== null ? fmt(projectedNetIncomeForYear) : '—' }}</div>
+            <div v-if="data.yearProjection.giftCards && projectedFreeCashFlowForYear !== null" class="outlook-fcf">
+              <div class="outlook-fcf-row sub"><span>Gift card cash, {{ fmtShort(data.yearProjection.giftCards.startDate) }} – {{ fmtShort(data.yearProjection.giftCards.throughDate) }}</span><span>{{ fmtSigned(data.yearProjection.giftCardCushion) }}</span></div>
+              <div class="outlook-fcf-row with-gift"><span>Left after the loans, with gift card cash</span><strong :class="projectedFreeCashFlowForYear + data.yearProjection.giftCardCushion >= 0 ? 'pos' : 'neg'">{{ fmt(projectedFreeCashFlowForYear + data.yearProjection.giftCardCushion) }}</strong></div>
+            </div>
+          </div>
+          <div v-else class="hero-card">
             <div class="hero-top">
               <span class="period">Cash still needed for the loans</span>
             </div>
             <div class="figure">{{ fmt(data.yearProjection.remainingLoanCashNeeded) }}</div>
-            <div class="caption">From now to Dec 31, including a safe buffer for {{ YEAR + 1 }}. Your {{ fmt(data.yearProjection.weeklyTransferAmount) }}/week plan moves {{ fmt(data.yearProjection.plannedRemainingTransfers) }}.</div>
+            <div class="caption"><template v-if="data.allFromReserve">{{ fmt(data.yearProjection.reservePaymentsLeft) }} of {{ YEAR }} loan payments left, less {{ fmt(data.reserve.saved) }} already in the reserve.</template><template v-else>From now to Dec 31, including a safe buffer for {{ YEAR + 1 }}.</template> Your {{ fmt(data.yearProjection.weeklyTransferAmount) }}/week plan moves {{ fmt(data.yearProjection.plannedRemainingTransfers) }}.</div>
           </div>
           <div class="hero-card">
             <div class="hero-top">
@@ -433,43 +446,11 @@ async function submitPlan() {
               </div>
             </div>
           </div>
-          <div v-if="noDec31" class="hero-row two-up">
-            <div class="hero-card">
-              <div class="hero-top">
-                <span class="period">Latest forecast, without the Dec 31 payroll</span>
-                <span :class="['chip', noDec31.short <= 0 ? 'good' : 'critical']">
-                  {{ noDec31.short <= 0 ? `✓ ${fmt(-noDec31.short)} above needed` : `▲ ${fmt(noDec31.short)} short` }}
-                </span>
-              </div>
-              <div class="outlook-kind">If the Jan 1 paycheck were not paid in {{ YEAR }} (temporary)</div>
-              <div class="figure">{{ fmt(noDec31.netIncome) }}</div>
-              <div class="caption">Net Income · {{ fmt(noDec31.revenue) }} revenue · {{ fmt(noDec31.paycheck) }} paycheck left out</div>
-              <div class="outlook-fcf">
-                <div class="outlook-fcf-row">
-                  <span>Projected year-end cash left after loans</span>
-                  <strong :class="noDec31.cash >= 0 ? 'pos' : 'neg'">{{ fmt(noDec31.cash) }}</strong>
-                </div>
-                <template v-if="data.yearProjection.giftCards">
-                  <div class="outlook-fcf-row with-gift">
-                    <span>With gift card cash</span>
-                    <strong :class="noDec31.withGift >= 0 ? 'pos' : 'neg'">{{ fmt(noDec31.withGift) }}</strong>
-                  </div>
-                  <div v-if="decEstimate" class="outlook-fcf-row with-gift">
-                    <span>With December's expected gift cards</span>
-                    <strong :class="noDec31.withDec >= 0 ? 'pos' : 'neg'">{{ fmt(noDec31.withDec) }}</strong>
-                  </div>
-                </template>
-              </div>
-            </div>
-          </div>
-          <div class="quiet-note small">
-            <template v-if="outlook.scenarios.some(s => s.key === 'forecast')">Closed months are actuals; the two cards differ only in this month's sales.</template>
-            <template v-else>The latest-forecast card appears once this month's sales projection is available.</template>
-          </div>
+          <div v-if="!outlook.scenarios.some(s => s.key === 'forecast')" class="quiet-note small">The latest-forecast card appears once this month's sales projection is available.</div>
         </div>
 
         <!-- Fallback when the outlook can't be built (no year totals yet): the plain budget projection. -->
-        <div v-else-if="projectedNetIncomeForYear !== null" class="hero-row two-up">
+        <div v-else-if="!finished && projectedNetIncomeForYear !== null" class="hero-row two-up">
           <div class="hero-card anchor">
             <div class="hero-top">
               <span class="period">Profit projected this year</span>
@@ -481,43 +462,14 @@ async function submitPlan() {
             <div class="caption">Actuals for closed months, budget for the rest.</div>
           </div>
         </div>
-        <div v-if="!outlook && projectedFreeCashFlowForYear !== null" class="section-note">
+        <div v-if="!finished && !outlook && projectedFreeCashFlowForYear !== null" class="section-note">
           At budget, projected year-end cash left after loans: <strong>{{ fmt(projectedFreeCashFlowForYear) }}</strong>
-        </div>
-        <div class="gift-cards">
-          <div class="section-label">Holiday Gift Cards</div>
-          <template v-if="data.yearProjection.giftCards">
-            <div class="gift-figures">
-              <div><span class="gift-label">Sold</span><strong>{{ fmt(data.yearProjection.giftCards.sold) }}</strong></div>
-              <div><span class="gift-label">Redeemed</span><strong>{{ fmt(data.yearProjection.giftCards.redeemed) }}</strong></div>
-              <div><span class="gift-label">Net cash added</span><strong :class="data.yearProjection.giftCards.net >= 0 ? 'pos' : 'neg'">{{ fmtSigned(data.yearProjection.giftCards.net) }}</strong></div>
-              <div v-if="giftCardRunwayWeeks !== null"><span class="gift-label">Covers loan payments for</span><strong>{{ giftCardRunwayWeeks.toFixed(1) }} weeks</strong></div>
-            </div>
-            <div class="section-note">{{ fmtShort(data.yearProjection.giftCards.startDate) }} – {{ fmtShort(data.yearProjection.giftCards.throughDate) }} · net = sold − redeemed, the cash gift cards actually added.<template v-if="data.yearProjection.giftCards.comped > 0"> Left out: {{ fmt(data.yearProjection.giftCards.comped) }} of comped cards.</template></div>
-            <div v-if="decEstimate" class="gift-estimate">
-              <div class="gift-figures">
-                <div><span class="gift-label">December sales, estimate</span><strong>{{ fmt(decEstimate.estimatedSold) }}</strong></div>
-                <div v-if="decEstimate.decemberSoldSoFar > 0"><span class="gift-label">Sold so far in December</span><strong>{{ fmt(decEstimate.decemberSoldSoFar) }}</strong></div>
-                <div><span class="gift-label">Still to come, net of redemptions</span><strong>{{ fmtSigned(decEstimate.remainingNet) }}</strong></div>
-                <div><span class="gift-label">If December only matches last year</span><strong>{{ fmtSigned(decEstimate.lowRemainingNet) }}</strong></div>
-              </div>
-              <div class="section-note">
-                <template v-if="decEstimate.paceEstimate !== null && decEstimate.lastYearShare !== null">
-                  Pace: {{ Math.round(decEstimate.lastYearShare * 100) }}% of last December's {{ fmt(decEstimate.lastDecemberSold) }} was sold by now, so this December is on track for {{ fmt(decEstimate.paceEstimate) }}. Blended {{ Math.round(decEstimate.paceWeight * 100) }}% pace, rest the fall-growth estimate of {{ fmt(decEstimate.growthEstimate) }}, less expected redemptions.
-                </template>
-                <template v-else>
-                  Last December's {{ fmt(decEstimate.lastDecemberSold) }} × {{ decEstimate.growth.toFixed(2) }} (this fall's sales vs. last fall), less expected redemptions.
-                </template>
-              </div>
-            </div>
-          </template>
-          <div v-else class="section-note">Not synced yet: gift card sales since Nov 1 come in with the next nightly sync (or Sync now).</div>
-          <div class="section-note">A cushion only: never counted in Net Income or the covenant, and it shrinks as cards are redeemed.</div>
         </div>
       </section>
 
       <!-- Month-by-month operating cash runway from an entered checking balance (Kit, 2026-12-15). -->
       <CashRunway
+        v-if="!finished"
         :this-year-budget="budgetMonthlyData"
         :this-year="YEAR"
         :weekly-transfer="data.yearProjection.weeklyTransferAmount"
@@ -526,19 +478,18 @@ async function submitPlan() {
 
       <!-- Eastern Bank's Debt Service Coverage Ratio covenant (Loan
            Agreement §5.24) — informational tracking only, not a live
-           covenant test. First tested at FY{{ data.covenantScoped.testYear }}
-           year-end, not quarterly, despite Eastern Bank's periodic
+           covenant test. Tested at each year-end from FY2026, not quarterly, despite Eastern Bank's periodic
            financial requests. Scoped to the SBA + 5 original investor
            loans only (the all-10-loans version was removed 2026-10-26). -->
       <section v-if="data.covenantScoped">
         <div class="section-head">
           <div class="section-label">Loan Coverage Ratio, DSCR (SBA + 5 investor loans)</div>
-          <div class="section-note">{{ data.covenantScoped.minimumRatio.toFixed(2) }}x minimum, first tested at FY{{ data.covenantScoped.testYear }} year-end</div>
+          <div class="section-note">{{ data.covenantScoped.minimumRatio.toFixed(2) }}x minimum, tested each year-end from FY2026</div>
         </div>
         <div class="hero-row">
           <div class="hero-card">
             <div class="hero-top">
-              <span class="period">Projected FY{{ data.covenantScoped.testYear }} coverage ratio</span>
+              <span class="period">{{ finished ? '' : 'Projected ' }}FY{{ data.covenantScoped.testYear }} coverage ratio{{ isClosing ? ', preliminary' : '' }}</span>
               <span v-if="dscrScoped !== null" :class="['chip', dscrScoped >= data.covenantScoped.minimumRatio ? 'good' : 'critical']">
                 {{ dscrScoped >= data.covenantScoped.minimumRatio ? 'Meets covenant' : 'Below covenant' }}
               </span>
@@ -555,9 +506,9 @@ async function submitPlan() {
           </div>
         </div>
         <div class="fcf-breakdown">
-          <div class="fcf-row"><span>Net Income (projected, full year)</span><span>{{ projectedNetIncomeForYear !== null ? fmt(projectedNetIncomeForYear) : '—' }}</span></div>
+          <div class="fcf-row"><span>Net Income ({{ finished ? 'full year' : 'projected, full year' }})</span><span>{{ projectedNetIncomeForYear !== null ? fmt(projectedNetIncomeForYear) : '—' }}</span></div>
           <div class="fcf-row"><span>+ Loan interest expense (account 7020, full year)</span><span>{{ fmt(data.covenantScoped.fullYearProjectionInputs.loanInterestExpenseForYear) }}</span></div>
-          <div class="fcf-row"><span>+ Depreciation (budgeted, full year)</span><span>{{ fmt(data.covenantScoped.fullYearProjectionInputs.budgetedDepreciationForYear) }}</span></div>
+          <div class="fcf-row"><span>+ Depreciation ({{ finished ? 'posted' : 'budgeted' }}, full year)</span><span>{{ fmt(data.covenantScoped.fullYearProjectionInputs.budgetedDepreciationForYear) }}</span></div>
           <div class="fcf-row total"><span>= EBITDA (operating profit before interest &amp; depreciation)</span><span>{{ projectedEbitdaScoped !== null ? fmt(projectedEbitdaScoped) : '—' }}</span></div>
           <div class="fcf-row"><span>Annual debt service (principal + interest + catch-up)</span><span>{{ fmt(data.covenantScoped.annualDebtService.total) }}</span></div>
         </div>
@@ -567,7 +518,7 @@ async function submitPlan() {
       <section>
         <div class="section-head">
           <div class="section-label">P&amp;L View vs. Cash Paid to Date</div>
-          <div class="section-note">{{ YEAR }} year-to-date</div>
+          <div class="section-note">{{ finished ? `${YEAR} full year` : `${YEAR} year-to-date` }}</div>
         </div>
         <div class="cf-table-card">
           <table class="cf-table">
@@ -585,13 +536,13 @@ async function submitPlan() {
                 <td>—</td>
                 <td>{{ fmt(data.thisYear.debtService.principal) }}</td>
               </tr>
-              <tr>
+              <tr v-if="data.thisYear.debtService.catchUpInterest > 0">
                 <th>Catch-up interest</th>
                 <td>—</td>
-                <td>{{ data.thisYear.debtService.catchUpInterest > 0 ? fmt(data.thisYear.debtService.catchUpInterest) + ' (one-time)' : '—' }}</td>
+                <td>{{ fmt(data.thisYear.debtService.catchUpInterest) }} (one-time)</td>
               </tr>
               <tr>
-                <th>Reserve transfers</th>
+                <th>Moved into the reserve</th>
                 <td>—</td>
                 <td>{{ data.thisYear.freeCashFlow.reserveTransfers > 0 ? fmt(data.thisYear.freeCashFlow.reserveTransfers) : '—' }}</td>
               </tr>
@@ -604,12 +555,12 @@ async function submitPlan() {
           </table>
         </div>
         <div class="section-note">
-          Only interest is on the P&amp;L; principal, catch-up interest and reserve transfers are cash only.
+          Only interest is on the P&amp;L. The reserve's payments come out of the money moved into it, not on top of it.
         </div>
       </section>
 
       <!-- Debt service payment calendar -->
-      <section>
+      <section v-if="!finished">
         <div class="section-head">
           <div class="section-label">Upcoming Loan Payments</div>
           <div class="section-note">Next 45 days</div>
@@ -633,7 +584,7 @@ async function submitPlan() {
       </section>
 
       <!-- Loan reserve savings plan -->
-      <section>
+      <section v-if="!finished">
         <div class="section-head">
           <div class="section-label">Loan Reserve Savings Plan</div>
           <div class="section-note">Real transfers only</div>
@@ -675,7 +626,7 @@ async function submitPlan() {
 
           <div v-if="data.reserve.sustainability" class="catchup-projection">
             <div class="runway-head">
-              <span class="name">Sustaining {{ data.reserve.sustainability.sustainYear }}'s ongoing payments</span>
+              <span class="name">{{ data.reserve.sustainability.catchUpYearOver ? 'Keeping up with' : 'Sustaining' }} {{ data.reserve.sustainability.sustainYear }}'s {{ data.reserve.sustainability.catchUpYearOver ? '' : 'ongoing ' }}payments</span>
               <span v-if="data.reserve.sustainability.onTrack !== null" :class="['chip', data.reserve.sustainability.onTrack ? 'good' : 'critical']">
                 {{ data.reserve.sustainability.onTrack ? 'On track' : 'Behind' }}
               </span>
@@ -691,7 +642,14 @@ async function submitPlan() {
                 </div>
               </div>
             </div>
-            <div class="section-note">
+            <div v-if="data.reserve.sustainability.catchUpYearOver" class="section-note">
+              <template v-if="data.reserve.currentWeeklyAmount && data.reserve.sustainability.projectedYearEndBalance !== null">
+                At {{ fmt(data.reserve.currentWeeklyAmount) }}/week it
+                <template v-if="(data.reserve.sustainability.lowestBalanceBeforeYearEnd ?? 0) < 0">drops as much as <strong>{{ fmt(Math.abs(data.reserve.sustainability.lowestBalanceBeforeYearEnd!)) }}</strong> below zero along the way.</template>
+                <template v-else>ends {{ data.reserve.sustainability.sustainYear }} with <strong>{{ fmt(data.reserve.sustainability.projectedYearEndBalance) }}</strong>.</template>
+              </template>
+            </div>
+            <div v-else class="section-note">
               {{ data.reserve.sustainability.sustainYear }} pace: <strong>{{ fmt(data.reserve.sustainability.recommendedWeeklyRate) }}/week</strong>,
               with {{ fmt(data.reserve.sustainability.bufferNeededForRecommendedRate) }} banked by Jan 1.
               <template v-if="data.reserve.sustainability.projectedYearEndBalance !== null && (data.reserve.sustainability.lowestBalanceBeforeYearEnd ?? 0) < 0">
@@ -813,12 +771,6 @@ async function submitPlan() {
 .outlook-fcf-row strong { font-size: 15px; }
 .outlook-fcf-row.sub { font-size: 12px; color: var(--ink-3); }
 .outlook-fcf-row.with-gift { border-top: 1px dashed var(--hair); padding-top: 4px; }
-.gift-cards { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--hair); display: flex; flex-direction: column; gap: 6px; }
-.gift-figures { display: flex; flex-wrap: wrap; gap: 8px 28px; font-variant-numeric: tabular-nums; }
-.gift-figures > div { display: flex; flex-direction: column; gap: 2px; }
-.gift-label { font-size: 12px; color: var(--ink-3); }
-.gift-figures strong { font-size: 18px; color: var(--ink); }
-.gift-estimate { margin-top: 12px; }
 .fcf-details { margin-top: 10px; }
 .fcf-details summary { cursor: pointer; font-size: 13px; color: var(--ink-3); padding: 4px 0; }
 .fcf-details .fcf-breakdown { margin-top: 8px; }

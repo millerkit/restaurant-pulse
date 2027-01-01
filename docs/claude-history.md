@@ -7853,3 +7853,38 @@ Manager since late November). Saved in production with Kit's approval (one `annu
   already assumes ~10.4 of 12 on Wed-Sat, which only November (10.3) and December (10.6) have reached; Wednesdays have the most room (9).
   The bar averaged 14 in December vs. 18.5 in November: raise it to +2 if January-March averages 18 or more. Net income ~$125K, -$51K after
   principal, about +$34K with the Mass Ave sale; six-loan covenant 1.21x (~$7K of profit short of 1.25x), all 10 loans 0.81x.
+
+## 2027-01-01: Cash & Loans trimmed (Kit)
+
+Removed from `app/pages/cashflow.vue`: the temporary "Latest forecast, without the Dec 31 payroll" card (added
+2026-12-08, due to go after Dec 31), the "the two cards differ only in this month's sales" footnote, and the Holiday
+Gift Cards section (sold, redeemed, net cash added, weeks of loan payments, December estimate detail). The API's
+`giftCardWeeklyRate`, used only by that section, went too. Kept: the gift card cash lines inside the Budget and
+Latest forecast cards, the sync, the December estimate and its use in Cash Runway.
+
+## 2027-01-01: Current year rolls over by itself; 2027 cash-after-loans math (Kit)
+
+`useBudgetData.ts` had `YEAR = 2026` and `BUDGET_YEARS = [2026, 2027]`, so on January 1 several pages still treated 2026 as the
+current year. `shared/utils/business-year.ts` replaces both with functions of today's New York date (functions, not constants: the
+server doesn't restart at New Year, and its UTC clock turns over at 7 PM on Dec 31).
+- **Kit's choices**: all money and sales pages get a 2027/2026 switch and open on 2027; December shows QuickBooks actuals at once, marked
+  "Preliminary" through Jan 31; the FY2026 coverage ratio only on the 2026 view; budget years 2026 and 2027, with 2028 from Oct 1.
+- **Server**: `syncedAsOf(db, year)` gives the P&L, Daily Results and cost-meter routes Dec 31 for a finished year and null for a year with
+  nothing synced (the page then says so). `overspending-detail` and Budget Check compare a finished year with its whole budget. On
+  the Budget page all 12 months of a finished year now count as actuals (`firstOpenMonth` = 13), not December at budget.
+- **Chosen without asking**: Sales Plan, Staffing Plan, Breakeven and Sales Strategy don't offer finished years. Gift card cash on Cash & Loans
+  counts only the viewed year's cards (Home's tile still runs from Nov 1, 2026). A finished year's depreciation is what was posted, not
+  budgeted. The reserve plan's "before the catch-up" figures go blank once the catch-up year ends.
+- **Left after the loans, 2027**: three lines (Net Income + loan interest - moved into the reserve), the Cash Runway's sum. The old
+  method would have taken transfers less loan payments, leaving out 2027's principal, while "Profit needed" counted interest twice.
+  A withdrawal counts as a loan payment when it equals a scheduled payment, a lender's total or a date's total within 10 days of it.
+- **2026 restated the same day (Kit)**: its $35,752 never subtracted the principal the reserve paid Aug-Dec ($31,965 by the schedule) or
+  Jones's January installment paid in December ($2,750). It now uses the same sum as 2027: money moved in = the reserve's net change + the
+  payments the schedule says it made, with the interest on those loans that is in 2026's profit added back.
+  Read against production (read-only): every scheduled 2026 reserve payment is in the register. But $10,491.67 of the catch-up interest was
+  expensed in Jun-Dec 2025 (266.67 + 3 x 1,000 + 1,550 + 2,800 + 2,875; with 2026's accruals it ties to 2352's 48,361.02 at 11/30), so it
+  isn't added back; Miller's deferred Nov-Dec interest ($911.46, expensed, unpaid) is. Result: **$8,544 short** (35,752 - 34,716 - 10,492 + 911).
+  "Profit needed" for 2026 moves by the same amount.
+- **Checked** on a throwaway copy of the local database with made-up data for Aug 2026 - Feb 2027, clock set to Feb 15, 2027: $123,552 + $15,105
+  - $30,000 = $108,657; "Cash still needed" equals the Reserve card's figure. Not checked against production data. Typecheck 234 before and after.
+- **Open**: the nightly sync re-reads only its last 30 days, so December entries posted late are missed: run `diff-qbo-pl.mjs` after the books close.

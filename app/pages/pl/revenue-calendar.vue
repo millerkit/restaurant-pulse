@@ -5,14 +5,16 @@ import { roleCanCallApi } from '#shared/utils/access'
 
 useHead({ title: `${site.restaurantName} — Daily Results` })
 
-const { data, pending, error, refresh } = await useFetch('/api/pl', { lazy: true })
+const { year, isPast } = useResultsYear()
+const { data, pending, error, refresh } = await useFetch('/api/pl', { query: { year }, lazy: true })
 // The profit view (estimated wage rate and fixed labor) is owner/GM only; other roles see sales only.
 const { role } = useMe()
 const canSeeProfit = computed(() => roleCanCallApi(role.value, '/api/nightly-margin', 'GET'))
-const { data: marginData, pending: marginPending, error: marginError, refresh: refreshMargin } = await useFetch('/api/nightly-margin', { lazy: true, immediate: canSeeProfit.value })
+const { data: marginData, pending: marginPending, error: marginError, refresh: refreshMargin } = await useFetch('/api/nightly-margin', { query: { year }, lazy: true, immediate: canSeeProfit.value })
 
 type Period = 'month' | 'year'
-const PERIOD_LABEL: Record<Period, string> = { month: 'month', year: 'year' }
+// "this month" / "this year", or "in December 2026" / "in 2026" for a finished year.
+const IN_PERIOD: Record<Period, string> = isPast ? { month: `in December ${year}`, year: `in ${year}` } : { month: 'this month', year: 'this year' }
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 // ---- date formatting (daily_line_items dates are UTC-anchored ISO
@@ -63,7 +65,7 @@ const view = ref<View>('revenue')
 const period = ref<Period>('month')
 
 const pageTitle = computed(() => {
-  const when = period.value === 'month' ? 'This Month' : 'This Year'
+  const when = isPast ? (period.value === 'month' ? `December ${year}` : String(year)) : period.value === 'month' ? 'This Month' : 'This Year'
   return view.value === 'revenue' ? `Daily Sales · ${when}` : `Nightly Profit · ${when}`
 })
 const pageDescription = computed(() => view.value === 'revenue'
@@ -187,7 +189,7 @@ const revenueCallout = computed(() => {
   const total = revenueDays.value.length
   const met = total - shortfallDays.value.length
   if (!total || !revenueFlagged.value) return ''
-  return `${met} of ${total} days this ${PERIOD_LABEL[period.value]} met or beat ${revenueComparisonLabel.value}. The shortfall is concentrated in ${shortfallDays.value.length} day${shortfallDays.value.length === 1 ? '' : 's'} below — combined, they account for $${Math.round(revenueGapTotal.value).toLocaleString()} of the gap.`
+  return `${met} of ${total} days ${IN_PERIOD[period.value]} met or beat ${revenueComparisonLabel.value}. The shortfall is concentrated in ${shortfallDays.value.length} day${shortfallDays.value.length === 1 ? '' : 's'} below — combined, they account for $${Math.round(revenueGapTotal.value).toLocaleString()} of the gap.`
 })
 
 // ============================== Margin tab ================================
@@ -275,7 +277,7 @@ const marginCallout = computed(() => {
   const total = marginDays.value.length
   const covered = total - marginShortfallDays.value.length
   if (!total || !marginFlagged.value) return ''
-  return `${covered} of ${total} night${total === 1 ? '' : 's'} this ${PERIOD_LABEL[period.value]} covered ${COST_LABEL}. The shortfall is concentrated in ${marginShortfallDays.value.length} night${marginShortfallDays.value.length === 1 ? '' : 's'} below — combined, they account for ${fmtMoney0(marginShortfallTotal.value)} of the gap.`
+  return `${covered} of ${total} night${total === 1 ? '' : 's'} ${IN_PERIOD[period.value]} covered ${COST_LABEL}. The shortfall is concentrated in ${marginShortfallDays.value.length} night${marginShortfallDays.value.length === 1 ? '' : 's'} below — combined, they account for ${fmtMoney0(marginShortfallTotal.value)} of the gap.`
 })
 
 // The rare, more alarming case: a night whose revenue didn't even cover
@@ -289,7 +291,7 @@ const variableShortfallCallout = computed(() => {
   const n = variableShortfallDays.value.length
   if (!n) return ''
   const dates = variableShortfallDays.value.map(d => formatWeekdayDate(d.date)).join(', ')
-  return `${n} night${n === 1 ? '' : 's'} this ${PERIOD_LABEL[period.value]} didn't even cover variable (hourly) labor + food & drink cost — revenue itself fell short of the marginal cost of being open: ${dates}.`
+  return `${n} night${n === 1 ? '' : 's'} ${IN_PERIOD[period.value]} didn't even cover variable (hourly) labor + food & drink cost — revenue itself fell short of the marginal cost of being open: ${dates}.`
 })
 
 const rates = computed(() => marginData.value?.rates ?? null)
@@ -317,23 +319,25 @@ function refreshBoth() {
 
 <template>
   <div>
+    <ResultsYearToggle v-if="!data?.asOfDate" closing-note />
     <div v-if="pending || marginPending" class="state-note">Loading revenue/margin calendar…</div>
     <div v-else-if="error || marginError" class="drill-card">
       <span class="chip critical">Couldn't load data</span>
       <span class="quiet-note">{{ (error || marginError)?.message }}</span>
     </div>
     <div v-else-if="!data?.asOfDate" class="drill-card">
-      <span class="chip warning">No synced data yet</span>
-      <span class="quiet-note">Run a QuickBooks sync (POST /api/qbo/sync) to pull in P&amp;L data before this page has anything to show.</span>
+      <span class="chip warning">Nothing synced for {{ year }} yet</span>
+      <span class="quiet-note">It fills in after the next nightly sync. Switch the year above to see earlier results.</span>
     </div>
 
     <template v-else>
       <PageHeader
         :page-name="pageTitle"
         :description="pageDescription"
-        :as-of-label="formatWeekdayDate(data.asOfDate)"
+        :as-of-label="formatWeekdayDate(data.asOfDate, isPast)"
         @synced="refreshBoth()"
       />
+      <ResultsYearToggle closing-note />
 
       <div v-if="canSeeProfit" class="drilldown-toggle-bar">
         <div class="drilldown-toggle-label">View</div>
@@ -359,7 +363,7 @@ function refreshBoth() {
 
         <div v-if="revCalendarView" class="drill-card">
           <div v-if="revenueFlagged" class="callout">{{ revenueCallout }}</div>
-          <div v-else class="quiet-inline"><span class="chip good">Nothing unusual</span><span class="quiet-note">All days this {{ period }} met or beat {{ revenueComparisonLabel }}.</span></div>
+          <div v-else class="quiet-inline"><span class="chip good">Nothing unusual</span><span class="quiet-note">All days {{ IN_PERIOD[period] }} met or beat {{ revenueComparisonLabel }}.</span></div>
           <div v-if="eventNightNote" class="quiet-inline"><span class="chip event">★ Event</span><span class="quiet-note">{{ eventNightNote }}</span></div>
 
           <template v-if="revCalendarView.kind === 'month'">
@@ -420,7 +424,7 @@ function refreshBoth() {
         </div>
         <div v-else class="drill-card quiet">
           <span class="chip warning">No data</span>
-          <span class="quiet-note">Not enough history yet to compare this {{ period }} against {{ revenueComparisonLabel }}.</span>
+          <span class="quiet-note">Not enough history yet to compare {{ isPast ? IN_PERIOD[period].slice(3) : `this ${period}` }} against {{ revenueComparisonLabel }}.</span>
         </div>
       </section>
 
@@ -443,7 +447,7 @@ function refreshBoth() {
           <div v-if="marginCalendarView" class="drill-card">
             <div v-if="variableShortfallFlagged" class="callout callout-severe">⚠ {{ variableShortfallCallout }}</div>
             <div v-if="marginFlagged" class="callout">{{ marginCallout }}</div>
-            <div v-else class="quiet-inline"><span class="chip good">Nothing unusual</span><span class="quiet-note">All nights this {{ period }} comfortably covered {{ COST_LABEL }}.</span></div>
+            <div v-else class="quiet-inline"><span class="chip good">Nothing unusual</span><span class="quiet-note">All nights {{ IN_PERIOD[period] }} comfortably covered {{ COST_LABEL }}.</span></div>
 
             <template v-if="marginCalendarView.kind === 'month'">
               <div class="calendar-weekday-header-row">
@@ -499,7 +503,7 @@ function refreshBoth() {
           </div>
           <div v-else class="drill-card quiet">
             <span class="chip warning">No data</span>
-            <span class="quiet-note">Not enough history yet for this {{ period }}.</span>
+            <span class="quiet-note">Not enough history yet for {{ isPast ? IN_PERIOD[period].slice(3) : `this ${period}` }}.</span>
           </div>
         </section>
       </template>

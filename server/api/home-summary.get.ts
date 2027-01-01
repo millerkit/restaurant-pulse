@@ -14,7 +14,7 @@ import type { Role } from '#shared/utils/access'
 type CashflowPayload = {
   reserve?: { target: number, catchUpDate: string | null, onPaceForCatchUp: boolean | null, catchUpShortfall: number | null } | null
   upcomingPayments?: { date: string, total: number }[]
-  yearProjection?: { giftCards?: { startDate: string, sold: number, net: number } | null }
+  yearProjection?: { giftCardsToDate?: { startDate: string, sold: number, net: number } | null }
 }
 
 export default defineEventHandler(async (event) => {
@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
       cash = {
         reserve: cf.reserve ?? null,
         upcomingPayments: cf.upcomingPayments ?? [],
-        giftCards: cf.yearProjection?.giftCards ?? null
+        giftCards: cf.yearProjection?.giftCardsToDate ?? null
       }
     } catch (err) {
       console.error('home-summary: cash & loans figures unavailable', err)

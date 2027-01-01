@@ -1,3 +1,5 @@
+import { firstOpenMonth } from '#shared/utils/business-year'
+
 // Shared engine behind three Budget-tab actions: "update this month's budget
 // from actuals" (source and target month are the same — reconciling a
 // closed month against real results), "update this month from last month",
@@ -34,8 +36,7 @@ function monthBounds({ year, month }: MonthRef) {
 }
 
 function isMonthClosed(year: number, month: number): boolean {
-  const now = new Date()
-  return year < now.getFullYear() || (year === now.getFullYear() && month < now.getMonth() + 1)
+  return month < firstOpenMonth(year)
 }
 
 export default defineEventHandler(async (event) => {

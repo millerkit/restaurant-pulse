@@ -4,7 +4,9 @@ import { benchmarkStatus, netIncome, type CategoryBenchmark } from '~/composable
 
 useHead({ title: `${site.restaurantName} — Profit & Loss` })
 
-const { data, pending, error, refresh } = await useFetch('/api/pl', { lazy: true })
+const { year, isPast } = useResultsYear()
+const { data, pending, error, refresh } = await useFetch('/api/pl', { query: { year }, lazy: true })
+const periodTitle: Record<Period, string> = isPast ? { month: `December ${year}`, year: String(year) } : { month: 'This Month', year: 'This Year' }
 
 type Period = 'month' | 'year'
 
@@ -64,23 +66,25 @@ const yearRow = computed(() => periodRow('year'))
 
 <template>
   <div>
+    <ResultsYearToggle v-if="!data?.asOfDate" closing-note />
     <div v-if="pending" class="state-note">Loading P&amp;L…</div>
     <div v-else-if="error" class="drill-card">
       <span class="chip critical">Couldn't load P&amp;L data</span>
       <span class="quiet-note">{{ error.message }}</span>
     </div>
     <div v-else-if="!data?.asOfDate" class="drill-card">
-      <span class="chip warning">No synced data yet</span>
-      <span class="quiet-note">Run a QuickBooks sync (POST /api/qbo/sync) to pull in P&amp;L data before this page has anything to show.</span>
+      <span class="chip warning">Nothing synced for {{ year }} yet</span>
+      <span class="quiet-note">It fills in after the next nightly sync. Switch the year above to see earlier results.</span>
     </div>
 
     <template v-else>
       <PageHeader
         page-name="Profit & Loss"
-        :description="`Month and year to date · reporting through last night's close (${formatWeekdayDate(data.asOfDate)})`"
-        :as-of-label="formatWeekdayDate(data.asOfDate)"
+        :description="isPast ? `December and full year ${year}` : `Month and year to date · reporting through last night's close (${formatWeekdayDate(data.asOfDate)})`"
+        :as-of-label="formatWeekdayDate(data.asOfDate, isPast)"
         @synced="refresh()"
       />
+      <ResultsYearToggle closing-note />
 
       <!-- High-level P&L, three periods side by side -->
       <section>
@@ -91,12 +95,12 @@ const yearRow = computed(() => periodRow('year'))
 
         <div class="pl-table-card">
           <table class="pl-table">
-            <caption>Profit and loss summary for this month and this year to date</caption>
+            <caption>Profit and loss summary for {{ periodTitle.month }} and {{ periodTitle.year }}</caption>
             <thead>
               <tr>
                 <th scope="col">Line item</th>
-                <th scope="col">This Month<span class="range">{{ rangeLabel('month') }}</span></th>
-                <th scope="col">This Year<span class="range">{{ rangeLabel('year') }}</span></th>
+                <th scope="col">{{ periodTitle.month }}<span class="range">{{ rangeLabel('month') }}</span></th>
+                <th scope="col">{{ periodTitle.year }}<span class="range">{{ rangeLabel('year') }}</span></th>
               </tr>
             </thead>
             <tbody v-if="monthRow && yearRow">

@@ -6,7 +6,9 @@
 // (a hired-staff target never assumed the owners draw a salary) and shown in a note.
 import { benchmarkStatus } from '~/composables/useBudgetData'
 
-const { data } = await useFetch('/api/dashboard', { lazy: true })
+// `year` is the year Budget Check is showing: a finished one reads December.
+const props = defineProps<{ year: number }>()
+const { data, pending } = await useFetch('/api/dashboard', { query: { year: props.year }, lazy: true })
 
 const METERS = [
   { key: 'cogs', label: 'Food & Drink Cost', benchmarkKey: 'cogs', scaleMax: 40 },
@@ -86,6 +88,7 @@ function statusLabel(status: string | null) {
       Including it: {{ ownerPayNote.pct.toFixed(1) }}% of sales.
     </div>
   </div>
+  <div v-else-if="!pending" class="section-note">No sales synced from QuickBooks for {{ year }} yet.</div>
 </template>
 
 <style scoped>

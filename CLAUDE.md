@@ -71,9 +71,9 @@ Benefits Eligibility → Benefits Management (2026-12-12), Cash Flow → Cash & 
 - **Gift cards** are a balance-sheet liability (QBO **2440** Gift Cards Outstanding; Toast's nightly JE credits it for
   cards sold, debits it for cards redeemed). Since 2026-11-15 the nightly sync re-pulls 2440's GeneralLedger from
   `GIFT_CARD_TRACKING_START` (2026-11-01) every run into `gift_card_activity` (`server/utils/qbo-gift-card-sync.ts`,
-  non-fatal). Cash & Loans shows sold, redeemed and **net** (sold − redeemed: redemptions are revenue with no new cash)
-  as a pure cushion (**comped cards left out**, 2026-12-11: Toast credits 2440 for free press/media cards too, offset by a 4910 debit whose memo says "Comped gift cards"; the sync totals those by memo into `gift_card_activity.comped` and the cushion uses sold − comped; the MarginEdge "GC: Comped" memo is "Comped gift cards (friends/press/media)" and must keep the words "comped" and "gift"): each outlook card adds a "With gift card cash" line under cash left after loans, plus weeks of loan
-  payments; never in Net Income, breakeven, Free Cash Flow or the covenant. The manual `gift_card_plan` input is retired.
+  non-fatal). Cash & Loans counts **net** (sold − redeemed: redemptions are revenue with no new cash)
+  as a pure cushion (**comped cards left out**, 2026-12-11: Toast credits 2440 for free press/media cards too, offset by a 4910 debit whose memo says "Comped gift cards"; the sync totals those by memo into `gift_card_activity.comped` and the cushion uses sold − comped; the MarginEdge "GC: Comped" memo is "Comped gift cards (friends/press/media)" and must keep the words "comped" and "gift"): each outlook card adds a "With gift card cash" line under cash left after loans (the Holiday Gift Cards
+  section with sold/redeemed/weeks of loan payments was removed 2027-01-01); never in Net Income, breakeven, Free Cash Flow or the covenant. The manual `gift_card_plan` input is retired.
   **December estimate** (2026-12-01, `server/utils/gift-card-estimate.ts`, shown Nov 1 – Dec 30): last December's sales × growth
   (cards sold Sep 1 → last synced day vs. the same days last year, clamped 0.5–3×), less redemptions at that window's daily
   average; only the part December hasn't synced yet is added, as a second "With December's expected gift cards" line; low case
@@ -306,7 +306,13 @@ the June 2026 opening nights are out, 2026-11-19)) × that month's covers index,
   `prior_weekly_salary` and `pay_change_year`. A rate/salary typed on a future year's Staffing Plan applies from
   that year on; earlier years keep their pay (`resolvePay` in `labor-settings.post.ts`, `loadLaborAccounts(db, year)`).
   Hours, OT and new/removed people are still shared across years. See history.
-- **Next year**: the Budget, Sales Plan and Staffing Plan have a 2026/2027 toggle. "Build next year's
+- **Year rollover (2027-01-01, Kit; `shared/utils/business-year.ts`)**: "this year" is always worked out from today's New York date;
+  never add a year constant. Results pages (Cash & Loans, Budget Check, Profit & Loss, Daily Results, Covers & Spend) open on this year
+  with a switch back to 2026 (`?year=2026`, `useResultsYear`, `ResultsYearToggle.vue`); a finished year reads QBO actuals, labelled
+  "Preliminary" through Jan 31 (not on Covers & Spend). The FY2026 coverage ratio shows only on Cash & Loans' 2026 view. Budget toggle: last
+  year, this year, and next year from Oct 1; Sales Plan, Staffing Plan, Breakeven and Sales Strategy are forward-only. `app.vue` remounts a
+  page when its year changes.
+- **Next year**: "Build next year's
   budget" seeds an empty year (fixed costs from December, revenue, labor); revenue and food & drink cost
   now follow the forecast regardless.
 
@@ -489,6 +495,10 @@ area's own spend). Needs 3 nights; ✓/⚠ only when every comparison clears ±5
 
 ## Cash & Loans Year-End Outlook
 
+**Left after the loans** (2027-01-01, `freeCashFlow` in `cashflow.get.ts`): Net Income + the loan interest the reserve paid − money moved into
+the reserve (its loan payments not netted off). From 2027 (`allFromReserve`) that interest is all of 7020. 2026 (restated the same day) also adds
+back the pre-opening reclasses, subtracts the SBA principal paid directly through Oct 12, and takes the reserve's interest and payments from the schedule, less $10,491.67 of catch-up interest expensed in 2025, plus $911.46 Miller accrued unpaid. Never write "cash earned": say Net Income (profit). Gift card sales aren't in it until used.
+
 Two cards (simplified 2026-11-12): **Budget** (real actuals for closed months, budget for this month and later, which
 already follows the live forecast) and **Latest forecast** (same, but this month's revenue from the night-by-night
 projection, food & drink cost scaled with it). Labor, opex and other income/expense stay at budget. The old Recent
@@ -500,7 +510,6 @@ account). Each month: profit (current month = projected month end − actual so 
 = budget) + 7020 interest (paid from the reserve) − $weekly × Mondays after the balance date + gift card cash (December's
 estimate, else last year's same month) ± one-off items (`cash_runway_items`). Judged against one payroll (budgeted labor ÷
 paychecks): ✓ / ▲ under one payroll / ⚠ overdrawn. Routes `/api/cashflow/runway*` (owner-only).
-**Temporary (2026-12-08, delete after Dec 31, 2026):** a third card, "Latest forecast, without the Dec 31 payroll" (`noDec31` in `cashflow.vue`), adds one paycheck back; see history.
 
 ## Where to look
 

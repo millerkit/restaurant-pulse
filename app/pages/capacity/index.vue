@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
-import { MONTH_NAMES, YEAR, paceStatus } from '~/composables/useBudgetData'
+import { MONTH_NAMES, currentYear, paceStatus } from '~/composables/useBudgetData'
+import { businessDateParts } from '#shared/utils/business-year'
 import { areaClosedDows, areaClosureUplift, areaOpenNightsPerWeek, neverOpenOn } from '#shared/utils/area-hours'
 import type { SparkRow } from '~/components/SparklineTrendTable.vue'
 
@@ -26,11 +27,14 @@ function setTab(t: Tab) {
   router.replace({ query: { ...route.query, tab: t === 'edit' ? 'edit' : undefined } })
 }
 
+// The month cards' year (?year=); everything under them is the latest weeks whatever the year.
+const { year: resultsYear, isPast: isPastYear } = useResultsYear()
+
 // ---------------------------------------------------------------------
 // Capacity Pace tab — data + helpers (formerly app/pages/capacity/index.vue)
 // ---------------------------------------------------------------------
 
-const { data: paceData, pending: pacePending, error: paceError, refresh: paceRefresh } = await useFetch('/api/capacity')
+const { data: paceData, pending: pacePending, error: paceError, refresh: paceRefresh } = await useFetch('/api/capacity', { query: { year: resultsYear } })
 const { data: trendData } = await useFetch<{ asOfAreaDate: string | null, throughDate: string | null, excludedNights: { date: string, kind: string, note: string | null }[], byWeekday?: { dow: number, nights: number, avgCovers: number | null, recent4Nights: number, recent4AvgCovers: number | null }[], areaTrends: { areaId: number, areaName: string, capacity: number | null, recent4WeekCoversPerNight: number | null, prior4WeekCoversPerNight: number | null, recent4WeekSpendPerGuest: number | null, prior4WeekSpendPerGuest: number | null, plannedSpendPerGuest: number, points: { weekStart: string, nights: number, coversPerNight: number | null, spendPerGuest: number | null }[] }[] }>('/api/capacity/area-trends')
 
 // ---- weekly covers/night trend sparklines (drawn by SparklineTrendTable.vue, shared with FOH Hours) ----
@@ -152,8 +156,8 @@ const periods = computed(() => paceData.value?.periods ?? null)
 
 // ---- Month tabs (Capacity Pace's own "By Month" section) --------------
 const months = computed(() => paceData.value?.months ?? [])
-const selectedMonth = ref<number | null>(null)
-watch(() => paceData.value?.asOfMonth, (m) => { if (m != null && selectedMonth.value === null) selectedMonth.value = m }, { immediate: true })
+// Opens on this month, or December for a finished year.
+const selectedMonth = ref<number>(isPastYear ? 12 : businessDateParts().month)
 const selectedMonthData = computed(() => months.value.find(m => m.month === selectedMonth.value) ?? null)
 // ---- The two cards and the Recent table (2026-12-10, Kit) ----
 // Actuals are regular nights only (no buyouts, events or closures; server/utils/regular-nights.ts).
@@ -249,7 +253,7 @@ const { data: editData, pending: editPending, error: editError, refresh: editRef
 // the Sales Plan's January 2027.
 function rowYear(month: number): number {
   const f = editData.value?.forecast
-  const y = f?.currentYear ?? YEAR
+  const y = f?.currentYear ?? currentYear()
   return f && month < f.currentMonth ? y + 1 : y
 }
 // Holidays + special nights other than buyouts (this year and next), by date (2026-11-08):
@@ -689,6 +693,11 @@ onBeforeRouteLeave(() => {
   if (hasUserEdits.value && !window.confirm(`You have unsaved capacity edits (${unsavedEditSummary.value.join('; ')}). Leave without saving?`)) return false
 })
 
+// The year switch stays on this route but remounts the page, which would drop unsaved edits.
+onBeforeRouteUpdate((to, from) => {
+  if (to.query.year !== from.query.year && hasUserEdits.value && !window.confirm(`You have unsaved capacity edits (${unsavedEditSummary.value.join('; ')}). Switch years without saving?`)) return false
+})
+
 const saveStatus = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
 const saveMessage = ref('')
 
@@ -775,10 +784,11 @@ async function save() {
                as two cards, each area labelled, regular nights only. -->
           <section>
             <div class="section-head">
-              <div class="section-label">{{ selectedMonthData ? MONTH_NAMES[selectedMonthData.month - 1] : '' }} {{ paceData.asOfYear }}{{ selectedMonthData?.isCurrent ? ' so far' : '' }}</div>
+              <div class="section-label">{{ selectedMonthData ? MONTH_NAMES[selectedMonthData.month - 1] : '' }} {{ paceData.monthsYear }}{{ selectedMonthData?.isCurrent ? ' so far' : '' }}</div>
               <div class="section-note"><button type="button" class="link-btn" @click="setTab('edit')">Edit the plan →</button></div>
             </div>
 
+            <ResultsYearToggle />
             <div class="month-tabs">
               <button
                 v-for="(name, i) in MONTH_NAMES" :key="name"

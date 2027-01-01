@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import site from '~/config/site.json'
 import type { Category } from '~/composables/useBudgetData'
-import { YEAR, hybridYearTotalsPastActual, monthCategoryBudget, currentAsOfMonth, netIncome, useActualsYear, useBudgetYear } from '~/composables/useBudgetData'
+import { currentYear, hybridYearTotalsPastActual, monthCategoryBudget, currentAsOfMonth, netIncome, useActualsYear, useBudgetYear } from '~/composables/useBudgetData'
 
 useHead({ title: `${site.restaurantName} — What-If` })
 
@@ -377,7 +377,7 @@ type ScopedCovenant = {
   fullYearProjectionInputs: { loanInterestExpenseForYear: number, budgetedDepreciationForYear: number }
 }
 const { data: cashflowData } = useFetch<{ covenantScoped: ScopedCovenant | null }>('/api/cashflow', {
-  query: { year: YEAR }, key: 'revenue-modeling-covenant', lazy: true, server: false
+  query: { year: currentYear() }, key: 'revenue-modeling-covenant', lazy: true, server: false
 })
 const covenantImpact = computed(() => {
   const c = cashflowData.value?.covenantScoped

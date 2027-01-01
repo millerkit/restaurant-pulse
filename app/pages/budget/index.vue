@@ -2,18 +2,21 @@
 import site from '~/config/site.json'
 import { payrollFractionThrough } from '#shared/utils/labor-model'
 import { useCurrentMonthProjection } from '~/composables/useCurrentMonthProjection'
-import { CATEGORY_DIRECTION, CATEGORY_LABEL, MONTH_NAMES, YEAR, type Category, categoryTotals, currentAsOfDay, currentAsOfMonth, daysInMonth, hybridYearExpectedToDate, hybridYearTotals, monthCategoryBudget, monthExpectedOpex, netIncome, paceStatus, useActualsYear, useBudgetYear } from '~/composables/useBudgetData'
+import { CATEGORY_DIRECTION, CATEGORY_LABEL, MONTH_NAMES, type Category, categoryTotals, currentAsOfDay, currentAsOfMonth, daysInMonth, hybridYearExpectedToDate, hybridYearTotals, monthCategoryBudget, monthExpectedOpex, netIncome, paceStatus, useActualsYear, useBudgetYear } from '~/composables/useBudgetData'
 
 useHead({ title: `${site.restaurantName} — Budget Check` })
 
-const { monthlyData, loadError, loadYear } = useBudgetYear()
-const { monthlyActuals, loadError: actualsLoadError, loadActualsYear } = useActualsYear()
+// This year, or a finished one picked with the year switch (?year=2026). A finished year reads as of Dec 31:
+// its month view is December, every budget counts in full, and there is nothing left to project.
+const { year: YEAR, isPast } = useResultsYear()
+const { monthlyData, loadError, loadYear } = useBudgetYear(YEAR)
+const { monthlyActuals, loadError: actualsLoadError, loadActualsYear } = useActualsYear(YEAR)
 
 // Real "as of" month/day this page paces against — see currentAsOfMonth/
 // currentAsOfDay in useBudgetData.ts for why this must be the real date,
 // not a frozen narration date.
-const asOfMonth = currentAsOfMonth()
-const asOfDay = currentAsOfDay()
+const asOfMonth = currentAsOfMonth(YEAR)
+const asOfDay = currentAsOfDay(YEAR)
 const asOfLabel = `${MONTH_NAMES[asOfMonth - 1]} ${asOfDay}`
 
 function categoryTotalsFor(monthNumbers: number[]) {
@@ -81,6 +84,13 @@ const laborExOwnerComp = computed(() => {
 })
 
 const selectedPeriod = ref<'month' | 'year'>('month')
+// Wording for the selected period: "this month" for the current one, "in December 2026" for a finished year.
+const periodTitle = computed(() => {
+  if (isPast) return selectedPeriod.value === 'month' ? `December ${YEAR}` : String(YEAR)
+  return selectedPeriod.value === 'month' ? 'This Month' : 'This Year'
+})
+const inPeriod = computed(() => isPast ? `in ${periodTitle.value}` : `this ${selectedPeriod.value}`)
+const paceNoun = isPast ? 'budget' : 'expected pace'
 const periodDayFraction = computed(() => asOfDay / daysInMonth(YEAR, asOfMonth))
 
 // Looks up a single month's budgeted total for one category directly from
@@ -99,7 +109,7 @@ function getMonthCategoryBudget(month: number, cat: Category) {
 // evenly across all 12 months. Same fix as the Dashboard's year revenue
 // pace (see CLAUDE.md's "Year revenue pace now seasonality-aware" section),
 // applied here to all four pace-card categories rather than just revenue.
-const yearExpectedToDate = computed(() => hybridYearExpectedToDate(getMonthCategoryBudget, monthlyActuals.value, asOfMonth, asOfDay))
+const yearExpectedToDate = computed(() => hybridYearExpectedToDate(getMonthCategoryBudget, monthlyActuals.value, asOfMonth, asOfDay, YEAR))
 
 // Dollar amount that should have accrued by today for a category's budget
 // — seasonality-aware for the year view; for the month view, Opex accounts
@@ -109,6 +119,7 @@ const yearExpectedToDate = computed(() => hybridYearExpectedToDate(getMonthCateg
 // within-month fraction (no finer-grained-than-monthly budget exists to do
 // better there).
 function expectedAmountFor(cat: 'revenue' | 'cogs' | 'labor' | 'opex', budget: number) {
+  if (isPast && selectedPeriod.value === 'month') return budget
   if (selectedPeriod.value === 'year') return yearExpectedToDate.value[cat]
   if (cat === 'opex') return monthExpectedOpex(monthlyData.value[asOfMonth - 1], asOfDay, daysInMonth(YEAR, asOfMonth))
   // Labor is a lump on each Friday payroll, so judge it by paychecks landed (through
@@ -269,7 +280,7 @@ const overCategories = computed(() => costCategoryRows.value
 // enough to lose Month-grain detail. Only shown as an expandable "why"
 // under a category already flagged in overspendingCategories above (COGS,
 // Labor and Opex all have a breakdown; each account shows its actual vs. its budget).
-const { data: detailData, refresh: refreshDetail } = await useFetch('/api/budget/overspending-detail')
+const { data: detailData, refresh: refreshDetail } = await useFetch('/api/budget/overspending-detail', { query: { year: YEAR } })
 
 type Direction = 'up' | 'down' | 'flat'
 type AccountDelta = { account: string, amount: number, expected: number, over: number }
@@ -331,11 +342,11 @@ const opexFixedDetailPct = computed(() => periodActuals.value.revenue ? (opexFix
 function fixedNote(fr: { amount: number, lastMonth?: number | null, budgeted?: number | null }): string | null {
   if (selectedPeriod.value !== 'month') return null
   const budgeted = fr.budgeted ?? 0
-  if (Math.abs(fr.amount) < 1 && budgeted >= 50) return `Not posted yet — $${Math.round(budgeted).toLocaleString()} budgeted`
+  if (Math.abs(fr.amount) < 1 && budgeted >= 50) return `${isPast ? 'Nothing posted' : 'Not posted yet'} — $${Math.round(budgeted).toLocaleString()} budgeted`
   if (fr.lastMonth == null) return null
   const d = Math.round(fr.amount - fr.lastMonth)
-  if (Math.abs(d) < 25) return 'Same as last month'
-  return `${fmtSignedDollars(d)} vs. last month ($${Math.round(fr.lastMonth).toLocaleString()})`
+  if (Math.abs(d) < 25) return isPast ? 'Same as November' : 'Same as last month'
+  return `${fmtSignedDollars(d)} vs. ${isPast ? 'November' : 'last month'} ($${Math.round(fr.lastMonth).toLocaleString()})`
 }
 
 // Callout lead: the worst category plus the accounts behind it.
@@ -386,6 +397,7 @@ function hasDetail(cat: Category) {
       :as-of-label="asOfLabel"
       @synced="loadYear(); loadActualsYear(); reloadProjection(); refreshDetail()"
     />
+    <ResultsYearToggle closing-note />
 
     <div v-if="loadError || actualsLoadError" class="drill-card">
       <span class="chip critical">Couldn't load budget data</span>
@@ -406,7 +418,7 @@ function hasDetail(cat: Category) {
         <div class="hero-row">
           <div class="hero-card anchor">
             <div class="hero-top">
-              <span class="period">Net Income — {{ selectedPeriod === 'month' ? 'This Month' : 'This Year' }}</span>
+              <span class="period">Net Income — {{ periodTitle }}</span>
               <span :class="['chip', actualNetIncome >= budgetNetIncome ? 'good' : 'serious']">
                 {{ actualNetIncome >= budgetNetIncome ? 'On/ahead of budget' : 'Behind budget' }}
               </span>
@@ -427,7 +439,7 @@ function hasDetail(cat: Category) {
           <div v-for="card in paceCards" :key="card.category" class="runway-card">
             <template v-if="card.noBudget">
               <div class="runway-head"><span class="name">{{ card.label }}</span></div>
-              <span class="chip warning">No budget set for this {{ selectedPeriod }}</span>
+              <span class="chip warning">No budget set for {{ isPast ? periodTitle : `this ${selectedPeriod}` }}</span>
             </template>
             <template v-else>
               <div class="runway-head">
@@ -436,7 +448,7 @@ function hasDetail(cat: Category) {
               </div>
               <div class="runway-track">
                 <div :class="['runway-fill', card.status]" :style="{ width: card.fillPct + '%' }"></div>
-                <div class="runway-expected" :style="{ left: card.expectedPct + '%' }"></div>
+                <div v-if="!isPast" class="runway-expected" :style="{ left: card.expectedPct + '%' }"></div>
               </div>
               <div class="runway-foot">
                 <span>$0</span>
@@ -459,10 +471,10 @@ function hasDetail(cat: Category) {
       <!-- Costs as a % of sales vs. targets (moved from This Week 2026-12-07); month to date only. -->
       <section v-if="selectedPeriod === 'month'">
         <div class="section-head">
-          <div class="section-label">Costs as % of Sales — Month to Date</div>
+          <div class="section-label">Costs as % of Sales — {{ isPast ? periodTitle : 'Month to Date' }}</div>
           <div class="section-note">Against the targets in Settings, whatever the budget says.</div>
         </div>
-        <CostPctMeters />
+        <CostPctMeters :year="YEAR" />
       </section>
 
       <!-- Are any categories running over budget faster than the month/year calls for? -->
@@ -476,28 +488,28 @@ function hasDetail(cat: Category) {
         <div class="drill-card">
           <div class="callout">
             <template v-if="overCategories.length">
-              <strong>{{ overCategories[0].label }}</strong> is ${{ Math.round(overCategories[0].overAmount).toLocaleString() }} over expected pace this {{ selectedPeriod }}<template v-if="calloutDriverText">, mostly {{ calloutDriverText }}</template>.
+              <strong>{{ overCategories[0].label }}</strong> is ${{ Math.round(overCategories[0].overAmount).toLocaleString() }} over {{ paceNoun }} {{ inPeriod }}<template v-if="calloutDriverText">, mostly {{ calloutDriverText }}</template>.
               <template v-if="overCategories.length > 1">
-                Also ahead of pace: {{ overCategories.slice(1).map(c => `${c.label} (+$${Math.round(c.overAmount).toLocaleString()})`).join(', ') }}.
+                Also {{ isPast ? 'over budget' : 'ahead of pace' }}: {{ overCategories.slice(1).map(c => `${c.label} (+$${Math.round(c.overAmount).toLocaleString()})`).join(', ') }}.
               </template>
             </template>
             <template v-else>
-              All 3 cost categories ({{ costCategoryLabelList }}) are on pace or under budget this {{ selectedPeriod }}.
+              All 3 cost categories ({{ costCategoryLabelList }}) {{ isPast ? 'were on or under budget' : 'are on pace or under budget' }} {{ inPeriod }}.
             </template>
           </div>
           <div class="rank-list">
             <div v-for="row in costCategoryRows" :key="row.category" class="rank-item">
               <div v-if="row.noBudget" class="rank-row">
                 <div class="label">{{ row.label }}</div>
-                <span class="chip warning">No budget set for this {{ selectedPeriod }}</span>
+                <span class="chip warning">No budget set for {{ isPast ? periodTitle : `this ${selectedPeriod}` }}</span>
               </div>
               <template v-else>
                 <div class="rank-row">
                   <div class="label">
-                    {{ row.label }}<span :class="['flag', row.overPace ? 'serious' : 'good']">{{ row.overPace ? `▲ ${row.overPct.toFixed(1)}pts ahead of pace` : `✓ ${Math.abs(row.overPct).toFixed(1)}pts under pace` }}</span>
+                    {{ row.label }}<span :class="['flag', row.overPace ? 'serious' : 'good']">{{ row.overPace ? `▲ ${row.overPct.toFixed(1)}pts ${isPast ? 'over budget' : 'ahead of pace'}` : `✓ ${Math.abs(row.overPct).toFixed(1)}pts under ${isPast ? 'budget' : 'pace'}` }}</span>
                   </div>
                   <div class="rank-track"><div :class="['rank-fill', row.overPace ? 'serious' : 'good']" :style="{ width: Math.min(100, (row.actual / row.budget) * 100) + '%' }"></div></div>
-                  <div class="rank-value">${{ Math.round(Math.abs(row.overAmount)).toLocaleString() }}<span class="sub">{{ row.overPace ? 'over' : 'under' }} expected pace</span></div>
+                  <div class="rank-value">${{ Math.round(Math.abs(row.overAmount)).toLocaleString() }}<span class="sub">{{ row.overPace ? 'over' : 'under' }} {{ paceNoun }}</span></div>
                 </div>
 
                 <button v-if="row.overPace && hasDetail(row.category)" type="button" class="detail-toggle" @click="toggleDetail(row.category)">
@@ -509,7 +521,7 @@ function hasDetail(cat: Category) {
                     <div v-for="dr in cogsDetailRows" :key="dr.label" :class="['anomaly-tile', dr.direction]">
                       <div class="label">{{ dr.label }}</div>
                       <span :class="['delta-chip', dr.direction]">{{ dr.deltaText }}</span>
-                      <div class="amount-caption">Total this {{ selectedPeriod }}</div>
+                      <div class="amount-caption">Total {{ inPeriod }}</div>
                       <div class="amount">${{ Math.round(dr.amount).toLocaleString() }}</div>
                       <ul v-if="dr.accounts.length" class="acct-list">
                         <li v-for="ac in dr.accounts" :key="ac.account"><span class="acct-name">{{ ac.account }}<span class="acct-sub">{{ acctSub(ac) }}</span></span><strong>▲ +${{ Math.round(ac.over).toLocaleString() }} over</strong></li>
@@ -528,7 +540,7 @@ function hasDetail(cat: Category) {
                     <div v-for="dr in laborDetailRows" :key="dr.label" :class="['anomaly-tile', dr.direction]">
                       <div class="label">{{ dr.label }}</div>
                       <span :class="['delta-chip', dr.direction]">{{ dr.deltaText }}</span>
-                      <div class="amount-caption">Total this {{ selectedPeriod }}</div>
+                      <div class="amount-caption">Total {{ inPeriod }}</div>
                       <div class="amount">${{ Math.round(dr.amount).toLocaleString() }}</div>
                       <ul v-if="dr.accounts.length" class="acct-list">
                         <li v-for="ac in dr.accounts" :key="ac.account"><span class="acct-name">{{ ac.account }}<span class="acct-sub">{{ acctSub(ac) }}</span></span><strong>▲ +${{ Math.round(ac.over).toLocaleString() }} over</strong></li>
@@ -550,7 +562,7 @@ function hasDetail(cat: Category) {
                   <div class="anomaly-grid" v-if="opexFixedDetailRows.length">
                     <div v-for="fr in opexFixedDetailRows" :key="fr.label" class="anomaly-tile">
                       <div class="label">{{ fr.label }}</div>
-                      <div class="amount-caption">Total this {{ selectedPeriod }}</div>
+                      <div class="amount-caption">Total {{ inPeriod }}</div>
                       <div class="amount">${{ Math.round(fr.amount).toLocaleString() }}</div>
                       <div v-if="fixedNote(fr)" class="fixed-note">{{ fixedNote(fr) }}</div>
                     </div>
@@ -563,14 +575,14 @@ function hasDetail(cat: Category) {
                     <div v-for="dr in opexVariableDetailRows" :key="dr.label" :class="['anomaly-tile', dr.direction]">
                       <div class="label">{{ dr.label }}</div>
                       <span :class="['delta-chip', dr.direction]">{{ dr.deltaText }}</span>
-                      <div class="amount-caption">Total this {{ selectedPeriod }}</div>
+                      <div class="amount-caption">Total {{ inPeriod }}</div>
                       <div class="amount">${{ Math.round(dr.amount).toLocaleString() }}</div>
                       <ul v-if="dr.accounts.length" class="acct-list">
                         <li v-for="ac in dr.accounts" :key="ac.account"><span class="acct-name">{{ ac.account }}<span class="acct-sub">{{ acctSub(ac) }}</span></span><strong>▲ +${{ Math.round(ac.over).toLocaleString() }} over</strong></li>
                       </ul>
                     </div>
                   </div>
-                  <div v-if="!opexFixedDetailRows.length && !opexVariableDetailRows.length" class="quiet-note">No operating expense data synced for this {{ selectedPeriod }} yet.</div>
+                  <div v-if="!opexFixedDetailRows.length && !opexVariableDetailRows.length" class="quiet-note">No operating expense data synced {{ isPast ? inPeriod : `for this ${selectedPeriod} yet` }}.</div>
                   <div v-else-if="!opexVariableDetailRows.length" class="quiet-note">
                     No single variable subcategory stands out. Accounts furthest over budget:
                     <ul v-if="topAccountsFor('opex').length" class="acct-list"><li v-for="ac in topAccountsFor('opex')" :key="ac.account"><span class="acct-name">{{ ac.account }}<span class="acct-sub">{{ acctSub(ac) }}</span></span><strong>▲ +${{ Math.round(ac.over).toLocaleString() }} over</strong></li></ul>

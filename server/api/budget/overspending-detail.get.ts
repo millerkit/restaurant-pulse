@@ -106,7 +106,12 @@ export default defineEventHandler((event) => {
   if (!latestSyncedDate) {
     return { asOfDate: null }
   }
-  const asOfDate = localToday(RESTAURANT_TIME_ZONE)
+  // ?year= of a finished year reads as of its Dec 31, with every budget counted in full (nothing is still
+  // to post), so `finished` skips every "how much should have landed by today" factor below.
+  const today = localToday(RESTAURANT_TIME_ZONE)
+  const requestedYear = Number(getQuery(event).year)
+  const finished = Number.isInteger(requestedYear) && requestedYear >= 2000 && requestedYear < Number(today.slice(0, 4))
+  const asOfDate = finished ? `${requestedYear}-12-31` : today
   const [asOfYear, asOfMonth, asOfDay] = asOfDate.split('-').map(Number)
 
   const LABEL_CASE = `CASE WHEN a.subcategory = 'Labor' THEN 'Other Labor' ELSE COALESCE(a.subcategory, a.name) END`
@@ -171,6 +176,7 @@ export default defineEventHandler((event) => {
   // processing fees accrue with service nights, except Stripe Fees (6210), which post in
   // monthly lumps since Chef's Counter left Stripe (2026-12-18) and are judged like a bill.
   function paceFactorFor(category: 'cogs' | 'labor' | 'opex', num: string | null, year: number, month: number): number {
+    if (finished) return 1
     if (category === 'labor') {
       if (num === '6068') return asOfDay >= 2 ? 1 : 0
       // Commission depends on which events ran, not on paychecks: judged against the whole month.
@@ -237,7 +243,7 @@ export default defineEventHandler((event) => {
       } else {
         const rows = budgetSubcategoryTotalsForMonth(category, year, m, costBehavior)
         if (isCurrentMonth) {
-          const fraction = category === 'labor' ? payrollFractionThrough(year, m, asOfDay - 1) : monthOperatingDayFraction(year, m, asOfDay)
+          const fraction = finished ? 1 : category === 'labor' ? payrollFractionThrough(year, m, asOfDay - 1) : monthOperatingDayFraction(year, m, asOfDay)
           mergeAdd(map, rows.map(r => ({ label: r.label, total: r.total * fraction })))
         } else {
           mergeAdd(map, rows)

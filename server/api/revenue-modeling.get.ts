@@ -96,6 +96,7 @@ type AreaTrailing = {
   coversPerNight: number | null, perCover: number | null
 }
 
+import { currentYear } from '#shared/utils/business-year'
 import { plannedBuyouts } from '../utils/budget-forecast'
 import { createCapacityModel } from '../utils/capacity-model'
 
@@ -139,7 +140,7 @@ export default defineEventHandler(() => {
 
   // ---- annual operating nights (for annualizing the per-night revenue delta) ----
   const { date: asOfLineItemDate } = db.prepare('SELECT MAX(date) AS date FROM daily_line_items').get() as { date: string | null }
-  const modelYear = asOfLineItemDate ? Number(asOfLineItemDate.slice(0, 4)) : (asOfAreaDate ? Number(asOfAreaDate.slice(0, 4)) : new Date().getFullYear())
+  const modelYear = currentYear()
   // Holidays and non-buyout special nights for the model year aren't normal service nights.
   const operatingNightsPerYear = annualOperatingNights(modelYear, replacedNightsByMonth(db, modelYear))
 

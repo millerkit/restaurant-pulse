@@ -2,6 +2,8 @@
 // Budget tab section) — types, sample data, and the year-of-budget-targets
 // fetch that both pages need independently.
 
+import { budgetYears, businessDateParts, currentYear, firstOpenMonth, planningYears } from '#shared/utils/business-year'
+
 export type Category = 'revenue' | 'cogs' | 'labor' | 'opex' | 'other_income' | 'other_expense'
 export type BudgetAccount = {
   accountId: number
@@ -31,26 +33,27 @@ export type BudgetAccount = {
 }
 export type MonthData = { year: number, month: number, accounts: BudgetAccount[] }
 
-// The current operating year — what every page other than the Budget/Revenue/Labor tabs
-// (Budget Pace, Cash Flow, Capacity, ...) is pinned to, and the default for every
-// year-aware helper below. The Budget, Revenue and Labor tabs let you plan the next year
-// too (BUDGET_YEARS) via useBudgetYearSelection().
-export const YEAR = 2026
-export const BUDGET_YEARS = [2026, 2027]
+// The current year and the years each page offers come from today's date in New York
+// (shared/utils/business-year.ts), never a constant. currentYear() is the default for every
+// year-aware helper below.
+export { currentYear, budgetYears, planningYears, firstOpenMonth } from '#shared/utils/business-year'
 
 // Which year the Budget/Revenue/Labor tabs are showing. Shared across those tabs and kept
 // in a cookie so it survives navigation and reloads. app.vue keys <NuxtPage> on this value,
 // so toggling remounts the page and its setup() re-reads the new year — pages can treat the
-// year as a constant for the life of the component.
+// year as a constant for the life of the component. A year that's no longer offered reads as
+// the current one. The forward-only pages (Staffing Plan, Breakeven, Sales Strategy) read
+// planningYear instead: a finished year selected on the Budget page shows there as this year.
 export function useBudgetYearSelection() {
   const cookie = useCookie<number | null>('budget-year', { maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' })
-  const normalize = (v: unknown) => (BUDGET_YEARS.includes(Number(v)) ? Number(v) : YEAR)
+  const normalize = (v: unknown) => (budgetYears().includes(Number(v)) ? Number(v) : currentYear())
   const year = useState<number>('budget-year', () => normalize(cookie.value))
   function setYear(y: number) {
     year.value = normalize(y)
     cookie.value = year.value
   }
-  return { year, setYear }
+  const planningYear = computed(() => (planningYears().includes(year.value) ? year.value : currentYear()))
+  return { year, planningYear, setYear }
 }
 export const CATEGORIES: Category[] = ['revenue', 'cogs', 'labor', 'opex', 'other_income', 'other_expense']
 export const CATEGORY_LABEL: Record<Category, string> = { revenue: 'Revenue', cogs: 'Food & Drink Cost', labor: 'Labor', opex: 'Operating Expenses', other_income: 'Other Income', other_expense: 'Other Expense' }
@@ -212,7 +215,7 @@ export function hybridYearExpectedToDate(
   monthlyActuals: MonthActuals[],
   asOfMonth: number,
   asOfDay: number,
-  year: number = YEAR
+  year: number = currentYear()
 ): Record<Category, number> {
   const targets = hybridMonthlyCategoryTargets(getMonthCategoryBudget, monthlyActuals, asOfMonth)
   const frac = asOfDay / daysInMonth(year, asOfMonth)
@@ -259,7 +262,7 @@ export function hybridYearTotalsPastActual(
   return totals
 }
 
-export function useBudgetYear(year: number = YEAR) {
+export function useBudgetYear(year: number = currentYear()) {
   const monthlyData = ref<MonthData[]>([])
   const loadError = ref<string | null>(null)
   const loading = ref(true)
@@ -288,16 +291,15 @@ export function useBudgetYear(year: number = YEAR) {
 // page's own narration date. Mirrors the same check in
 // server/api/budget/copy-into-month.post.ts.
 export function isMonthClosed(year: number, month: number): boolean {
-  const now = new Date()
-  return year < now.getFullYear() || (year === now.getFullYear() && month < now.getMonth() + 1)
+  return month < firstOpenMonth(year)
 }
 
 // The one month that's neither closed nor entirely in the future — the
 // only month where "actuals so far" is a partial, still-growing number
 // rather than a final result or nothing at all.
 export function isMonthCurrent(year: number, month: number): boolean {
-  const now = new Date()
-  return year === now.getFullYear() && month === now.getMonth() + 1
+  const now = businessDateParts()
+  return year === now.year && month === now.month
 }
 
 // How many months of `year` have started as of the real calendar date —
@@ -305,10 +307,10 @@ export function isMonthCurrent(year: number, month: number): boolean {
 // counts, partial as it is). 0 for a year that hasn't started yet, 12 for
 // one that's fully in the past.
 export function monthsElapsedInYear(year: number): number {
-  const now = new Date()
-  if (year < now.getFullYear()) return 12
-  if (year > now.getFullYear()) return 0
-  return now.getMonth() + 1
+  const now = businessDateParts()
+  if (year < now.year) return 12
+  if (year > now.year) return 0
+  return now.month
 }
 
 // Real "as of" day/month — the Month view's pace/projection math on Budget
@@ -318,20 +320,20 @@ export function monthsElapsedInYear(year: number): number {
 // AS_OF_DAY=Jul 16, left over from when this page showed frozen sample
 // data — pacing real actuals off a stale day-16 fraction nearly doubled
 // every month-end projection once the real month was ~28 days in,
-// confirmed against production 2026-07-29). Clamped to this app's only
-// budgeted year (YEAR), same as monthsElapsedInYear() above, so viewing a
-// year with no real "today" inside it doesn't produce a nonsensical value.
+// confirmed against production 2026-07-29).
 // A year that hasn't started yet (next year's plan) has nothing elapsed: month 1, day 0.
-// A year that's fully over reads as its last day.
-export function currentAsOfMonth(year: number = YEAR): number {
-  const now = new Date()
-  if (year > now.getFullYear()) return 1
-  return now.getFullYear() === year ? now.getMonth() + 1 : 12
+// A year that's fully over reads as its last day, Dec 31. To ask which months are finished
+// (actuals) use firstOpenMonth(), which is 13 for a finished year: month < currentAsOfMonth()
+// would leave its December on budget.
+export function currentAsOfMonth(year: number = currentYear()): number {
+  const now = businessDateParts()
+  if (year > now.year) return 1
+  return now.year === year ? now.month : 12
 }
-export function currentAsOfDay(year: number = YEAR): number {
-  const now = new Date()
-  if (year > now.getFullYear()) return 0
-  return now.getFullYear() === year ? now.getDate() : daysInMonth(year, 12)
+export function currentAsOfDay(year: number = currentYear()): number {
+  const now = businessDateParts()
+  if (year > now.year) return 0
+  return now.year === year ? now.day : daysInMonth(year, 12)
 }
 
 export type MonthActuals = { month: number, hasData: boolean, totals: Record<Category, number>, ownerCompLabor: number }
@@ -339,7 +341,7 @@ export type MonthActuals = { month: number, hasData: boolean, totals: Record<Cat
 // Real per-month actuals from daily_line_items, independent of
 // budget_targets — see actuals.get.ts. Empty (hasData: false for every
 // month) until a real QBO backfill/sync has populated this year's data.
-export function useActualsYear(year: number = YEAR) {
+export function useActualsYear(year: number = currentYear()) {
   const monthlyActuals = ref<MonthActuals[]>([])
   const loadError = ref<string | null>(null)
 
@@ -370,16 +372,16 @@ export const CATEGORY_DIRECTION: Record<Category, Direction> = {
   other_income: 'higher-is-better', other_expense: 'higher-is-worse'
 }
 
-// Real fraction of YEAR elapsed so far — replaces the old fixed 197/365
+// Real fraction of the year elapsed so far — replaces the old fixed 197/365
 // (~Jul 16) sample narration fraction for the same reason as
 // currentAsOfMonth/currentAsOfDay above. Shared here so every page
 // computing a year-pace expectation (Budget Pace's Year toggle, Edit
 // Budget's year live preview) uses the identical real number.
-export function currentYearDayFraction(year: number = YEAR): number {
-  const now = new Date()
-  if (now.getFullYear() < year) return 0
-  if (now.getFullYear() > year) return 1
-  return dayOfYear(year, now.getMonth() + 1, now.getDate()) / daysInYear(year)
+export function currentYearDayFraction(year: number = currentYear()): number {
+  const now = businessDateParts()
+  if (now.year < year) return 0
+  if (now.year > year) return 1
+  return dayOfYear(year, now.month, now.day) / daysInYear(year)
 }
 
 export function paceStatus(actualPct: number, expectedPct: number, direction: Direction) {

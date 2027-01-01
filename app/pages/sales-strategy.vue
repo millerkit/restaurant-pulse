@@ -39,7 +39,7 @@ type Strategy = {
   leadTimes: LeadTimes, eventLeadTimes: LeadStat & { withoutDate: number }, months: StrategyMonth[]
 }
 
-const { year: selYear } = useBudgetYearSelection()
+const { planningYear: selYear } = useBudgetYearSelection()
 const query = computed(() => ({ year: selYear.value }))
 const { data, pending, error, refresh } = await useFetch<Strategy>('/api/sales-strategy', { query, lazy: true })
 
@@ -148,7 +148,7 @@ const totals = computed(() => {
     <div v-if="error" class="drill-card"><span class="chip critical">Couldn't load sales strategy</span> <span class="quiet-note">{{ error.message }}</span></div>
     <div v-else-if="pending && !data" class="state-note">Loading…</div>
     <template v-else-if="data">
-      <BudgetYearToggle />
+      <BudgetYearToggle planning-only />
 
       <AnnualSalesPlan :year="data.year" />
 

@@ -1,11 +1,14 @@
 <script setup lang="ts">
-// Year switch for the Budget / Revenue / Labor tabs (2026 <-> 2027). Selecting a year updates
+// Year switch for the Budget / Revenue / Labor tabs: last year, this year, and next year from October 1.
+// `planning-only` (every page but Budget) leaves out the finished year. Hidden with one year to offer. Selecting a year updates
 // the shared selection (useBudgetYearSelection), which app.vue uses to remount the page —
 // so any unsaved edits are lost; the parent passes confirmLeave to ask first.
-import { BUDGET_YEARS, useBudgetYearSelection } from '~/composables/useBudgetData'
+import { budgetYears, planningYears, useBudgetYearSelection } from '~/composables/useBudgetData'
 
-const props = defineProps<{ confirmLeave?: () => boolean }>()
-const { year, setYear } = useBudgetYearSelection()
+const props = defineProps<{ confirmLeave?: () => boolean, planningOnly?: boolean }>()
+const { year: selected, planningYear, setYear } = useBudgetYearSelection()
+const years = props.planningOnly ? planningYears() : budgetYears()
+const year = computed(() => (props.planningOnly ? planningYear.value : selected.value))
 
 function choose(y: number) {
   if (y === year.value) return
@@ -15,10 +18,10 @@ function choose(y: number) {
 </script>
 
 <template>
-  <div class="year-toggle" role="group" aria-label="Budget year">
+  <div v-if="years.length > 1" class="year-toggle" role="group" aria-label="Budget year">
     <span class="year-toggle-label">Year</span>
     <button
-      v-for="y in BUDGET_YEARS"
+      v-for="y in years"
       :key="y"
       type="button"
       :class="['year-btn', { active: y === year }]"

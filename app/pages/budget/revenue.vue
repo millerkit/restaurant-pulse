@@ -9,11 +9,11 @@ import { budgetFloor, isCoreRevenueAccountNumber, nightlyProjectionUsable as nig
 
 useHead({ title: `${site.restaurantName} — Sales Plan` })
 
-// Which year this tab is planning (2026 or 2027 — see BudgetYearToggle); app.vue remounts the
+// Which year this tab is planning (this year, or next year from October 1 — see BudgetYearToggle); app.vue remounts the
 // page on a change, so it is a constant for this component's lifetime.
-const { year: selectedYear } = useBudgetYearSelection()
+const { planningYear: selectedYear } = useBudgetYearSelection()
 const YEAR = selectedYear.value
-const isPlanningYear = YEAR > new Date().getFullYear()
+const isPlanningYear = YEAR > currentYear()
 
 const { monthlyData, loadError, loadYear } = useBudgetYear(YEAR)
 const { monthlyActuals, loadActualsYear } = useActualsYear(YEAR)
@@ -873,7 +873,7 @@ function formatNightDate(iso: string) {
       :as-of-label="asOfLabel"
       @synced="loadYear(); loadActualsYear()"
     />
-    <BudgetYearToggle :confirm-leave="confirmYearSwitch" />
+    <BudgetYearToggle planning-only :confirm-leave="confirmYearSwitch" />
     <!-- Month tabs at the top (2026-11-11): every panel below (automatic/frozen banner, buyouts,
          special nights, the account table) is for the selected month. -->
     <div class="month-tabs page-tabs" role="tablist" aria-label="Month">

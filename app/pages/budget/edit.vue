@@ -7,13 +7,15 @@ import { COMMISSION_ACCOUNT } from '#shared/utils/commission'
 
 useHead({ title: `${site.restaurantName} — Budget` })
 
-// The year being edited (2026, or 2027 once planning ahead) — see BudgetYearToggle. app.vue
+// The year being shown (last year, this one, or next year from October 1) — see BudgetYearToggle. app.vue
 // remounts this page when it changes, so it is a constant for this component's lifetime.
 const { year: selectedYear } = useBudgetYearSelection()
 const YEAR = selectedYear.value
 // A year that hasn't started yet has no actuals: nothing is closed or current, every month is
 // plain editable budget, and the "Build next year's budget" starter shows above the table.
-const isPlanningYear = YEAR > new Date().getFullYear()
+const isPlanningYear = YEAR > currentYear()
+// Months before this one are finished and read as actuals (13 for a finished year: all of them).
+const openMonth = firstOpenMonth(YEAR)
 
 const { monthlyData, loadError, loadYear } = useBudgetYear(YEAR)
 // Whether a planning year already had budget entries when the page first loaded (null until then).
@@ -23,7 +25,9 @@ const { monthlyData, loadError, loadYear } = useBudgetYear(YEAR)
 const planningYearStartedWithBudget = ref<boolean | null>(null)
 watch(monthlyData, (months) => {
   if (planningYearStartedWithBudget.value !== null || months.length < 12 || !months.every(Boolean)) return
-  planningYearStartedWithBudget.value = months.some(m => m.accounts.some(a => a.amount !== null))
+  // The forecast fills next year's sales, food & drink cost, fees and labor by itself, so only an amount
+  // someone entered (or the builder wrote) counts as started.
+  planningYearStartedWithBudget.value = months.some(m => m.accounts.some(a => a.amount && !a.autoManaged))
 }, { immediate: true })
 const { monthlyActuals, loadActualsYear } = useActualsYear(YEAR)
 // Scheduled loan principal for the year (not a P&L expense; shown under Net Income on the Total tab).
@@ -38,7 +42,7 @@ const asOfDay = currentAsOfDay(YEAR)
 // about the month), so the in-progress month stays uncolored until a full week has elapsed.
 // Closed months are unaffected.
 const COLOR_CODING_MIN_DAY = 7
-const asOfLabel = isPlanningYear ? `${YEAR} (planning)` : `${MONTH_NAMES[asOfMonth - 1]} ${asOfDay}`
+const asOfLabel = isPlanningYear ? `${YEAR} (planning)` : openMonth > 12 ? `${YEAR} (finished)` : `${MONTH_NAMES[asOfMonth - 1]} ${asOfDay}`
 
 function monthHasBudget(month: number) {
   const data = monthlyData.value[month - 1]
@@ -49,7 +53,7 @@ function monthHasBudget(month: number) {
 const editMonth = ref(asOfMonth)
 const viewingAnnualTotal = ref(false)
 
-// Real per-account actuals for every already-elapsed past month (1..asOfMonth-1), fetched
+// Real per-account actuals for every already-elapsed past month (1..openMonth-1), fetched
 // once on mount — the account-tree mirror of hybridYearTotalsPastActual's category-level
 // actual-for-a-closed-month preference (yearDisplayTotals below), which this file's own Total
 // tab category headers and Cash Flow's Year-End Projection both already rely on. Without this,
@@ -58,14 +62,14 @@ const viewingAnnualTotal = ref(false)
 // very different (usually higher, since budgets tend to be optimistic) figure than the Revenue
 // tab's own per-account Total column (yearAccountTotal in revenue.vue, which already
 // substitutes real actuals) — a real user-reported mismatch, not just a display nuance.
-// Deliberately stops at asOfMonth-1, matching hybridYearTotalsPastActual's own choice to leave
+// Deliberately stops at openMonth-1, matching hybridYearTotalsPastActual's own choice to leave
 // the current month on its plain budget figure for every category, revenue included — see
 // annualMonthData's own comment below for why the current month still isn't a perfect match
 // with revenue.vue's Total column, and why that's being left alone here rather than widened.
 const yearActualsByMonth = ref<Record<number, Record<number, number>>>({})
 const yearActualsHasData = ref<Record<number, boolean>>({})
 async function loadYearAccountActuals() {
-  const months = Array.from({ length: asOfMonth - 1 }, (_, i) => i + 1)
+  const months = Array.from({ length: openMonth - 1 }, (_, i) => i + 1)
   if (months.length === 0) return
   const results = await Promise.all(months.map(month =>
     $fetch<{ accounts: { accountId: number, amount: number }[] }>('/api/budget/actuals-by-account', { query: { year: YEAR, month } })
@@ -143,7 +147,7 @@ onMounted(loadRevenueNightly)
 // machinery below (directChildren, accountDepth, accountsForCategory, categoryComputedTotal,
 // the $0-row filter...) work on the annual total for free, unchanged — none of that logic
 // actually cares which month it's looking at, only at `.accounts` and each account's `.amount`.
-// Each already-closed past month (1..asOfMonth-1) prefers its real per-account actual when
+// Each already-closed past month (1..openMonth-1) prefers its real per-account actual when
 // synced (see loadYearAccountActuals above), falling back to that month's budget_targets figure
 // only where nothing's synced yet; the current and every future month always use budget — this
 // is what keeps an expanded category's line items summing to yearDisplayCategoryTotal below
@@ -169,7 +173,7 @@ const annualMonthData = computed<MonthData | null>(() => {
   monthlyData.value.forEach((data, idx) => {
     if (!data) return
     const month = idx + 1
-    const actualsForMonth = month < asOfMonth && yearActualsHasData.value[month] ? yearActualsByMonth.value[month] : null
+    const actualsForMonth = month < openMonth && yearActualsHasData.value[month] ? yearActualsByMonth.value[month] : null
     for (const acc of data.accounts) {
       const amount = actualsForMonth ? (actualsForMonth[acc.accountId] ?? 0) : acc.amount
       if (amount === null) continue
@@ -379,7 +383,7 @@ function yearDisplayCategoryTotal(cat: Category): number {
 // actual when synced, budgeted or not).
 function yearFutureMonthsUnbudgeted(cat: Category): number {
   let count = 0
-  for (let m = asOfMonth; m <= 12; m++) {
+  for (let m = openMonth; m <= 12; m++) {
     if (getMonthCategoryBudgetLive(m, cat) == null) count++
   }
   return count
@@ -792,7 +796,7 @@ function yearMonthsBudgeted(cat: Category): number {
 // (realYearCategoryTotal, all elapsed months) against a partial-year
 // budget (whatever months happened to have budget_targets rows), producing
 // a wildly inflated or deflated pace percentage.
-const yearHybridTotals = computed(() => hybridYearTotals(getMonthCategoryBudgetLive, monthlyActuals.value, asOfMonth))
+const yearHybridTotals = computed(() => hybridYearTotals(getMonthCategoryBudgetLive, monthlyActuals.value, openMonth))
 // Cumulative target-through-today, seasonality-aware (see
 // hybridYearExpectedToDate) — replaces the flat currentYearDayFraction()
 // this card used previously, bringing it in line with the Budget Pace
@@ -820,7 +824,7 @@ const currentMonthLeafDelta = computed(() => {
   }
   return delta
 })
-const yearDisplayTotals = computed(() => hybridYearTotalsPastActual(getMonthCategoryBudgetLive, monthlyActuals.value, asOfMonth))
+const yearDisplayTotals = computed(() => hybridYearTotalsPastActual(getMonthCategoryBudgetLive, monthlyActuals.value, openMonth))
 const yearProjectedTotals = computed(() => {
   const totals = { ...yearDisplayTotals.value }
   const data = monthlyData.value[asOfMonth - 1]

@@ -38,7 +38,8 @@ const REVENUE_COMPARISON_SHORT_LABEL = 'goal'
 export default defineEventHandler((event) => {
   const db = useDb()
 
-  const { date: asOfDate } = db.prepare('SELECT MAX(date) AS date FROM daily_line_items').get() as { date: string | null }
+  // ?year= shows a finished year through its Dec 31 (server/utils/synced-as-of.ts).
+  const asOfDate = syncedAsOf(db, getQuery(event).year)
   if (!asOfDate) {
     return { asOfDate: null }
   }

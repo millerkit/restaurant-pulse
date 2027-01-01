@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // Month-by-month operating cash runway (Cash & Loans, Kit 2026-12-15). Math in app/utils/cashRunway.ts;
 // inputs (balance, one-off items, gift card history) from /api/cashflow/runway.
-import { BUDGET_YEARS, MONTH_NAMES, useBudgetYear, type MonthData, type Category } from '~/composables/useBudgetData'
+import { MONTH_NAMES, budgetYears, useBudgetYear, type MonthData, type Category } from '~/composables/useBudgetData'
 import { useCurrentMonthProjection } from '~/composables/useCurrentMonthProjection'
 import { buildCashRunway, monthKey, type RunwayMonthInput } from '~/utils/cashRunway'
+import { businessDateParts, businessToday } from '#shared/utils/business-year'
 import { paydaysInMonth } from '#shared/utils/labor-model'
 
 const props = defineProps<{
@@ -35,13 +36,11 @@ onMounted(load)
 
 // Next year's budget, when the app plans one.
 const nextYear = props.thisYear + 1
-const hasNextYear = BUDGET_YEARS.includes(nextYear)
+const hasNextYear = budgetYears().includes(nextYear)
 const { monthlyData: nextYearBudget } = hasNextYear ? useBudgetYear(nextYear) : { monthlyData: ref<MonthData[]>([]) }
 
-const now = new Date()
-const curYear = now.getFullYear()
-const curMonth = now.getMonth() + 1
-const todayIso = `${monthKey(curYear, curMonth)}-${String(now.getDate()).padStart(2, '0')}`
+const todayIso = businessToday()
+const { year: curYear, month: curMonth } = businessDateParts(todayIso)
 function budgetFor(year: number, month: number): MonthData | undefined {
   if (year === props.thisYear) return props.thisYearBudget[month - 1]
   if (year === nextYear) return nextYearBudget.value[month - 1]
