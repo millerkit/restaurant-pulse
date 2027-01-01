@@ -1317,7 +1317,7 @@ function exportForQuickBooks() {
                 <td v-if="showProjectedColumn"><span class="amount-input readonly"><strong :class="netIncomeClass(yearProjectedNetIncome - loanPrincipal.total)">{{ formatNetIncome(yearProjectedNetIncome - loanPrincipal.total) }}</strong></span></td>
               </tr>
               <tr v-if="loanPrincipal.total > 0 && requiredRevenue !== null">
-                <th scope="row">Sales needed to cover all expenses and loan payments</th>
+                <th scope="row">Sales needed to cover all expenses, plus loan principal and interest</th>
                 <td><span class="amount-input readonly"><strong>${{ Math.round(requiredRevenue).toLocaleString() }}</strong></span></td>
                 <td v-if="showProjectedColumn"></td>
               </tr>

@@ -7907,3 +7907,7 @@ missed the Miller interest accrued but not paid). "Cash still needed" was alread
 where 2027 costs are mostly unbudgeted, so the local amounts are not meaningful; not yet checked against production figures.
 
 2027-01-01, later: added the monthly and weekly loan-goal tiles to the Budget Total tab (Kit: numbers to keep in mind while budgeting). Kept off Summary, which staff see and which has its own weekly sales goal.
+
+2027-01-01, later: the sales goal card became a small table (Kit: the "short" chip sat far from its numbers and the profit line was unclear).
+Columns Sales and Profit; rows goal, Budgeted, Difference, each chip under the pair it compares. "Budgeted" is the budget base (actuals for
+finished months, budget for the rest) instead of the latest forecast, so it matches the Budget card and the Budget Total tab.

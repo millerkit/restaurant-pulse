@@ -151,15 +151,20 @@ const projectedFreeCashFlowForYear = computed<number | null>(() => {
   return projectedNetIncomeForYear.value - data.value.yearProjection.breakevenNetIncome
 })
 
-// The one goal at a glance: this year's sales needed, beside the sales the year is heading for.
+// The one goal at a glance: the sales this year needs, with the budgeted sales under it, and the same
+// pair as profit. Both sides use the budget base (actuals for finished months, budget for the rest), so the
+// two gaps are the same shortfall; this month's live forecast is on the Latest forecast card below.
 const goal = computed(() => {
   const baseline = baselineYearTotals.value
   if (!baseline || !data.value) return null
   const needed = data.value.yearProjection.breakevenNetIncome
   const sales = salesGoal(baseline, needed)
-  const latest = outlook.value?.scenarios.at(-1)
-  if (sales === null || !latest) return null
-  return { sales, heading: latest.totals.revenue, neededProfit: needed, headingProfit: latest.netIncome }
+  if (sales === null) return null
+  const profit = netIncome(baseline)
+  return {
+    sales: { goal: sales, budgeted: baseline.revenue, gap: baseline.revenue - sales },
+    profit: { goal: needed, budgeted: profit, gap: profit - needed }
+  }
 })
 
 // Gift card cash is a pure cushion: shown beside the outlook, never part of
@@ -408,16 +413,30 @@ async function submitPlan() {
         </div>
         <div v-if="!finished && goal" class="hero-row">
           <div class="hero-card anchor">
-            <div class="hero-top">
-              <span class="period">{{ YEAR }} sales goal</span>
-              <span :class="['chip', goal.heading >= goal.sales ? 'good' : 'critical']">
-                {{ goal.heading >= goal.sales ? `✓ ${fmt(goal.heading - goal.sales)} above` : `▲ ${fmt(goal.sales - goal.heading)} short` }}
-              </span>
-            </div>
-            <div class="figure">{{ fmt(goal.sales) }}</div>
-            <div class="caption">Covers all expenses and loan payments.</div>
-            <div class="goal-heading">On track for <strong>{{ fmt(goal.heading) }}</strong></div>
-            <div class="caption">Same goal as profit: {{ fmt(goal.neededProfit) }} needed, {{ fmt(goal.headingProfit) }} forecast.</div>
+            <table class="goal-table">
+              <thead>
+                <tr><td></td><th scope="col">Sales</th><th scope="col">Profit</th></tr>
+              </thead>
+              <tbody>
+                <tr class="goal-line">
+                  <th scope="row">{{ YEAR }} goal</th>
+                  <td>{{ fmt(goal.sales.goal) }}</td>
+                  <td>{{ fmt(goal.profit.goal) }}</td>
+                </tr>
+                <tr>
+                  <th scope="row">Budgeted</th>
+                  <td>{{ fmt(goal.sales.budgeted) }}</td>
+                  <td>{{ fmt(goal.profit.budgeted) }}</td>
+                </tr>
+                <tr class="goal-gap">
+                  <th scope="row">Difference</th>
+                  <td v-for="(g, key) in { sales: goal.sales.gap, profit: goal.profit.gap }" :key="key">
+                    <span :class="['chip', g >= 0 ? 'good' : 'critical']">{{ g >= 0 ? `✓ ${fmt(g)} above` : `▲ ${fmt(-g)} short` }}</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="caption">The sales goal covers all expenses, plus the year's loan principal and interest.</div>
           </div>
         </div>
         <div v-if="outlook" class="outlook">
@@ -757,7 +776,22 @@ async function submitPlan() {
 </template>
 
 <style scoped>
-.goal-heading { margin: 10px 0 2px; font-size: 16px; }
+.goal-table { width: 100%; max-width: 640px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.goal-table th, .goal-table td { padding: 10px 0 10px 16px; text-align: right; vertical-align: baseline; white-space: nowrap; }
+.goal-table tr > :first-child { padding-left: 0; text-align: left; }
+.goal-table thead th { padding-top: 0; padding-bottom: 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.goal-table tbody th { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.goal-table tbody td { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+.goal-table tbody .goal-line th { color: var(--ink); }
+.goal-table tbody .goal-line td { font-weight: 700; }
+.goal-table tbody tr + tr > * { border-top: 1px solid var(--hair); }
+.goal-table .chip { letter-spacing: 0; }
+@media (max-width: 560px) {
+  .goal-table th, .goal-table td { padding-left: 6px; }
+  .goal-table tbody th { font-size: 13px; }
+  .goal-table tbody td { font-size: 17px; }
+  .goal-table .chip { font-size: 10px; padding-inline: 5px; gap: 3px; }
+}
 .outlook { margin: 18px 0 4px; }
 .outlook .section-head { margin-bottom: 14px; }
 .outlook .hero-card .figure { font-size: 30px; }
