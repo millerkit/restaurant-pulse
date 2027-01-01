@@ -415,8 +415,8 @@ async function submitPlan() {
                 </span>
               </div>
               <div class="outlook-kind">{{ OUTLOOK_KIND[sc.key] }}</div>
-              <div class="figure">{{ fmt(sc.netIncome) }}</div>
-              <div class="caption">Net Income · {{ fmt(sc.totals.revenue) }} revenue<template v-if="sc.key !== 'budget'">
+              <div class="figure">{{ fmt(sc.netIncome) }} <span class="figure-label">Net Income</span></div>
+              <div class="caption">{{ fmt(sc.totals.revenue) }} revenue<template v-if="sc.key !== 'budget'">
                 · {{ fmt(sc.netIncome - outlook.scenarios[0]!.netIncome) }} vs. budget</template></div>
               <div class="outlook-fcf">
                 <div class="outlook-fcf-row">
@@ -741,6 +741,7 @@ async function submitPlan() {
 .outlook { margin: 18px 0 4px; }
 .outlook .section-head { margin-bottom: 14px; }
 .outlook .hero-card .figure { font-size: 30px; }
+.outlook .figure-label { font-size: 16px; font-weight: 700; letter-spacing: 0; white-space: nowrap; }
 .outlook .outlook-kind { font-size: 12px; font-weight: 600; color: var(--ink-2); line-height: 1.35; }
 .hero-row { display: grid; grid-template-columns: 1fr; gap: 14px; margin-bottom: 1rem; }
 .hero-row.two-up { grid-template-columns: 1fr 1fr; }
