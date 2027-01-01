@@ -7888,3 +7888,12 @@ server doesn't restart at New Year, and its UTC clock turns over at 7 PM on Dec 
 - **Checked** on a throwaway copy of the local database with made-up data for Aug 2026 - Feb 2027, clock set to Feb 15, 2027: $123,552 + $15,105
   - $30,000 = $108,657; "Cash still needed" equals the Reserve card's figure. Not checked against production data. Typecheck 234 before and after.
 - **Open**: the nightly sync re-reads only its last 30 days, so December entries posted late are missed: run `diff-qbo-pl.mjs` after the books close.
+
+## 2027-01-01: Month-end projection no longer starts at $0 (Kit)
+
+On January 1 Budget Check projected +$119,427 for the month against a budget of about -$9,700: food & drink at $0 and hourly labor left out,
+because the steady and payroll rules scale what has posted and nothing had. The same happened at the start of every month, and Cash Runway's
+current month uses the same projection. `projectCurrentMonth` now uses the larger of actual and budget for payroll lines until the month's
+first paycheck posts, and for steady lines until the month has synced, or while the line is at $0 with under a quarter of the month in
+(`EARLY_MONTH_FRACTION`). Compared old and new at six points in January with made-up data: only the days before the first paycheck changed.
+A steady line that has posted is still scaled from day one, so food & drink can swing in the first few days. Typecheck 234.

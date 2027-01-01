@@ -19,6 +19,10 @@
 //     come at the salary in force (from a person's first paycheck date): an odd check (a partial
 //     first week, a late or miscoded one) then moves the month by its own amount, not x5. A role
 //     with no salary set in the Staffing Plan keeps the paycheck-fraction rule.
+//   - Too early to scale (Kit, 2027-01-01): a 'steady' or 'payroll' line uses the larger of actual
+//     and budget until there is something to scale: payroll until the month's first paycheck posts,
+//     steady until the month has synced, or while the line has no postings and less than
+//     EARLY_MONTH_FRACTION of the month is in. Before this they projected $0 on the 1st.
 //   - 'lump' (everything else, ICHRA, group plan premiums, other income/expense): the larger of actual and budget, so
 //     a real overrun still shows and an unposted bill is assumed to land at budget.
 import { countPaydays } from '#shared/utils/labor-model'
@@ -42,6 +46,8 @@ export function projectToastFees(actual: number, toastFees: ToastFeesContext | n
 // payroll (commission, catering profit share, bonus, PTO, catering waitstaff): scaling these by the
 // payroll fraction overstated them (a $5.3K profit share projected as $6.6K).
 export const LUMP_LABOR_ACCOUNT_NUMBERS = new Set(['6001', '6061', '6062', '6067', '6068', '6066', '6004', '6006', '6063', '6031'])
+
+export const EARLY_MONTH_FRACTION = 0.25
 
 export type ProjectionRule = 'steady' | 'payroll' | 'lump'
 export function projectionRule(acc: Pick<BudgetAccount, 'category' | 'accountNumber'>): ProjectionRule {
@@ -159,8 +165,11 @@ export function projectCurrentMonth(
       projected = projectToastFees(actual, ctx.toastFees, ctx.nightly)!
     } else if (acc.category === 'labor' && acc.salarySlots?.some(slot => slot.weekly > 0)) {
       projected = actual + acc.salarySlots.reduce((s, slot) => s + slot.weekly * remainingPaydays(ctx.year, ctx.month, ctx.laborLatestDate, slot.from), 0)
+    } else if (acc.category === 'labor') {
+      projected = payrollFraction !== null ? scale(actual, payrollFraction) : budgetFloor(actual, budget)
     } else {
-      projected = scale(actual, acc.category === 'labor' && payrollFraction !== null ? payrollFraction : operatingFraction)
+      const tooEarly = ctx.latestSynced === null || (actual === 0 && operatingFraction < EARLY_MONTH_FRACTION)
+      projected = tooEarly ? budgetFloor(actual, budget) : scale(actual, operatingFraction)
     }
     byAccount.set(acc.accountId, projected)
     totals[acc.category] += projected
